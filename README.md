@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 1 / p1-01 工具链与项目骨架** —— 可运行的空服务，三条命令起步。
+> 当前进度：**阶段 1 / p1-02 类型标注进阶**，已有可运行的 FastAPI 骨架和设备查询类型契约。
 
 ---
 
@@ -125,8 +125,19 @@ package = false
 
 ---
 
+## 设备查询类型契约
+
+```powershell
+uv run --directory src python -m zhivai.services.device_source
+# ['edge-001']
+```
+
+- `DeviceSource` 定义按 ID 查询和列表过滤接口。`MemorySource` 提供可直接运行的内存实现，支持站点、设备状态、告警级别和数量上限。
+- `Paginated[T]` 保留分页结果中元素的类型。`parse_alarm` 默认返回校验后的 `Alarm`，传入 `raw_json=True` 时返回原始 JSON 对象对应的字典。
+- GitHub Actions 在 push 和 pull request 时执行 `make check`。mypy 使用 strict 模式，并检查 `type: ignore` 是否带有错误码、是否仍然需要。
+
 ## 下一节
 
-**p1-02 类型标注进阶** —— 用类型表达接口契约。
+**p1-03 对象模型与数据类** —— 写出不可变、可比较、可调试的领域对象。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

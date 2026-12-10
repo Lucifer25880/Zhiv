@@ -1,27 +1,20 @@
 """设备查询契约与可独立运行的内存实现。"""
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
 from typing import Literal, Protocol, TypedDict, Unpack, runtime_checkable
 
-from zhivai.schemas.alarm import AlarmSeverity
+from zhivai.domain.alarm import AlarmSeverity
+from zhivai.domain.device import Device as Device
+from zhivai.domain.device import DeviceStatus as DomainDeviceStatus
 
 type DeviceStatus = Literal["online", "offline", "unknown"]
 
 
 class DeviceFilter(TypedDict, total=False):
     site: str
-    status: DeviceStatus
+    status: DeviceStatus | DomainDeviceStatus
     severity: AlarmSeverity
     limit: int
-
-
-@dataclass(frozen=True, slots=True)
-class Device:
-    device_id: str
-    site: str
-    status: DeviceStatus
-    severity: AlarmSeverity | None = None
 
 
 @runtime_checkable
@@ -57,15 +50,15 @@ class MemorySource:
 
 
 def offline_devices(source: DeviceSource, site: str) -> list[str]:
-    return [device.device_id for device in source.list(site=site, status="offline")]
+    return [device.device_id for device in source.list(site=site, status=DomainDeviceStatus.OFFLINE)]
 
 
 if __name__ == "__main__":
     source = MemorySource(
         [
-            Device("edge-001", "华东-1", "offline"),
-            Device("edge-002", "华东-1", "online"),
-            Device("edge-003", "华北-2", "offline"),
+            Device(device_id="edge-001", site="华东-1", status=DomainDeviceStatus.OFFLINE),
+            Device(device_id="edge-002", site="华东-1", status=DomainDeviceStatus.ONLINE),
+            Device(device_id="edge-003", site="华北-2", status=DomainDeviceStatus.OFFLINE),
         ]
     )
     print(offline_devices(source, "华东-1"))

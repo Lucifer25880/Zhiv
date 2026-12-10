@@ -4,7 +4,7 @@ from typing import Literal, overload
 
 from pydantic import BaseModel, TypeAdapter
 
-type AlarmSeverity = Literal["critical", "warning", "info"]
+from zhivai.domain.alarm import AlarmSeverity as AlarmSeverity
 
 
 class Alarm(BaseModel):

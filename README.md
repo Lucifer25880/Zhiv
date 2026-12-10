@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 1 / p1-02 类型标注进阶**，已有可运行的 FastAPI 骨架和设备查询类型契约。
+> 当前进度：**阶段 1 / p1-03 对象模型与数据类**，已有可运行的 FastAPI 骨架、设备领域模型和内存查询。
 
 ---
 
@@ -45,6 +45,7 @@ Zhiv/
 │   │       └── endpoints/
 │   │           └── health.py   # /health/live、/health/ready
 │   ├── schemas/                # Pydantic 请求/响应模型
+│   ├── domain/                 # 独立于 HTTP、数据库的领域对象
 │   ├── services/               # 业务逻辑（不依赖 HTTP）
 │   └── repositories/           # 数据访问（只依赖 Session）
 ├── tests/                      # pytest：接口、配置、快速失败
@@ -136,8 +137,16 @@ uv run --directory src python -m zhivai.services.device_source
 - `Paginated[T]` 保留分页结果中元素的类型。`parse_alarm` 默认返回校验后的 `Alarm`，传入 `raw_json=True` 时返回原始 JSON 对象对应的字典。
 - GitHub Actions 在 push 和 pull request 时执行 `make check`。mypy 使用 strict 模式，并检查 `type: ignore` 是否带有错误码、是否仍然需要。
 
+## 设备领域模型
+
+```powershell
+uv run --directory src python -m zhivai.domain.device
+```
+
+`Device` 使用关键字参数构造，例如 `Device(device_id="edge-001", site="华东-1", status=DeviceStatus.OFFLINE)`。设备编号以 `edge-` 或 `gw-` 开头，后面要有编号。设备快照可哈希，可用 `dataclasses.replace()` 创建状态或固件更新后的新快照，`dict(device)` 提供设备 ID、站点和状态三个日志字段。`MemorySource.list()` 的状态筛选同时接受枚举成员和原有的状态字符串。
+
 ## 下一节
 
-**p1-03 对象模型与数据类** —— 写出不可变、可比较、可调试的领域对象。
+**p1-04 迭代器、生成器与上下文管理器** —— 用惰性求值处理大文件与流式数据。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

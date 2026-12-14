@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 1 / p1-04 迭代器、生成器与上下文管理器**，ZhivAI 已能流式读取设备日志。
+> 当前进度：**阶段 1 / p1-05 装饰器与函数式技巧**，已加入计时、重试与工具注册装饰器。
 
 ---
 
@@ -155,8 +155,14 @@ uv run --directory src python -m zhivai.services.log_stream C:\path\to\alarms.js
 
 代码调用时，在 `with read_jsonl(path)` 中逐条消费，或在 `with read_csv_batches(path, size)` 中按批消费。提前退出 `with` 会关闭文件。
 
+## 计时、重试与工具注册
+
+- `@timed` 给日志统计计时，`@async_timed` 给存活探针计时。耗时记录到 `DEBUG` 日志，装饰后仍保留原函数签名与返回类型。
+- `@retry` 和 `@async_retry` 用于可安全重复执行的操作。异步版只重试 `RetryableError`，支持次数上限、带抖动的指数退避和总预算。总预算到期时优先抛出最近一次可重试异常，首次调用超时则抛出 `TimeoutError`。
+- `@register_tool(name)` 按名称登记工具类，重复注册抛出 `ValueError`。
+
 ## 下一节
 
-**p1-05 装饰器与函数式技巧** —— 写出能保留函数签名的装饰器。
+**p1-06 异常体系与错误分层** —— 让错误可定位、可分类、可安全表达。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

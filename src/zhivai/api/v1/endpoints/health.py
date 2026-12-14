@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from zhivai import __version__
 from zhivai.core.settings import Settings, get_settings
+from zhivai.core.timing import async_timed
 
 router = APIRouter(prefix="/health", tags=["health"])
 
@@ -45,6 +46,7 @@ class ReadyResponse(BaseModel):
 
 
 @router.get("/live", summary="存活探针")
+@async_timed
 async def live(settings: SettingsDep) -> LiveResponse:
     return LiveResponse(
         app=settings.app_name,

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
 
+from zhivai.core.timing import timed
 from zhivai.domain.alarm import AlarmSeverity
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,7 @@ def read_csv_batches(path: Path, size: int) -> Iterator[Iterator[tuple[LogRecord
         yield batched(records, size)
 
 
+@timed
 def count_by_level(path: Path) -> dict[AlarmSeverity, int]:
     if path.suffix.lower() == ".csv":
         with read_csv_batches(path, 100) as batches:

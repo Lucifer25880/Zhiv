@@ -7,6 +7,10 @@ dependencies = [
   "fastapi>=0.115,<1.0",
   "uvicorn[standard]>=0.34,<1.0",
   "pydantic-settings>=2.7,<3.0",
+  "sqlalchemy[asyncio]>=2.0,<2.1",
+  "asyncmy>=0.2,<1",
+  "alembic>=1.15,<2",
+  "redis>=5,<8",
 ]
 
 [dependency-groups]
@@ -16,6 +20,9 @@ dev = [
   "httpx>=0.28",
   "ruff>=0.11",
   "mypy>=1.15",
+  "aiosqlite>=0.21,<1",
+  "pytest-cov>=6,<8",
+  "pytest-xdist>=3,<4",
 ]
 
 # 这是一个"应用"而不是"库"：不需要被 install 成包。

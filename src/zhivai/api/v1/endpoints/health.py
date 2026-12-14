@@ -7,15 +7,21 @@
 - ``/health/ready`` 就绪探针：依赖可用才返回 200。依赖没好时把流量摘掉，
   但不要重启。
 
-第一阶段还没有 MySQL / Redis，ready 先把检查项留成占位，
-p1-19 接 Docker Compose 时再逐个补真实探测。
+就绪探针并行检查数据库和缓存，每个探测有独立超时。
 """
 
+from asyncio import TaskGroup, timeout
+from collections.abc import Awaitable
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import BaseModel
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from zhivai import __version__
 from zhivai.core.settings import Settings, get_settings
@@ -62,9 +68,34 @@ async def live(settings: SettingsDep) -> LiveResponse:
     status_code=status.HTTP_200_OK,
     responses={503: {"description": "依赖未就绪"}},
 )
-async def ready() -> ReadyResponse:
-    checks = [
-        DependencyStatus(name="mysql", status="not_configured", detail="阶段 1 尚未接入"),
-        DependencyStatus(name="redis", status="not_configured", detail="阶段 1 尚未接入"),
-    ]
+async def ready(request: Request, response: Response) -> ReadyResponse:
+    async with TaskGroup() as tasks:
+        database = tasks.create_task(_database_status(cast(AsyncEngine, request.app.state.engine)))
+        cache = tasks.create_task(_redis_status(cast(Redis | None, request.app.state.redis)))
+    checks = [database.result(), cache.result()]
+    if any(check.status == "unavailable" for check in checks):
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return ReadyResponse(status="degraded", checks=checks)
     return ReadyResponse(status="ok", checks=checks)
+
+
+async def _database_status(engine: AsyncEngine) -> DependencyStatus:
+    name = engine.url.get_backend_name()
+    try:
+        async with timeout(2), engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+    except (SQLAlchemyError, OSError, TimeoutError):
+        return DependencyStatus(name=name, status="unavailable")
+    return DependencyStatus(name=name, status="ok")
+
+
+async def _redis_status(redis: Redis | None) -> DependencyStatus:
+    if redis is None:
+        return DependencyStatus(name="redis", status="not_configured")
+    try:
+        async with timeout(2):
+            if await cast(Awaitable[bool], redis.ping()):
+                return DependencyStatus(name="redis", status="ok")
+    except (RedisError, TimeoutError):
+        pass
+    return DependencyStatus(name="redis", status="unavailable")

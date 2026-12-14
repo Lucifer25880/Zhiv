@@ -19,3 +19,39 @@ jobs:
           require-checksums: true
       - run: uv sync --locked
       - run: make check
+      - run: uv run pytest --cov=zhivai --cov-fail-under=80
+
+  compose:
+    runs-on: ubuntu-latest
+    env:
+      UV_LOCKED: "1"
+      DEVICE_WRITE_LIMIT: "4"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+          version: latest-known
+          require-checksums: true
+      - run: uv sync --locked
+      - run: docker compose config --quiet
+      - run: docker compose build migrate
+      - run: docker compose up -d --wait --wait-timeout 120 mysql redis
+      - run: docker compose run --rm migrate alembic upgrade head
+      - run: docker compose run --rm migrate alembic downgrade base
+      - run: docker compose up -d --wait --wait-timeout 120 api
+      - name: Benchmark cursor and offset on 100,000 MySQL rows
+        run: docker compose exec -T -e PYTHONPATH=/app/src api python - < scripts/benchmark_devices.py
+      - run: uv run python scripts/stage1_smoke.py --expect-rate-limit
+      - name: Confirm dependency outage and persistent volume
+        run: |
+          docker compose stop redis
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/v1/health/ready)" = 503
+          curl --fail --silent http://127.0.0.1:8000/api/v1/health/live
+          docker compose down
+          docker compose up -d --wait --wait-timeout 120 api
+          docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" "$MYSQL_DATABASE" -N -e "SELECT COUNT(*) FROM device WHERE deleted_at IS NOT NULL"' | grep -qx 1
+      - if: failure()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down --volumes

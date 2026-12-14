@@ -1,0 +1,70 @@
+"""设备 API。"""
+
+from hashlib import sha256
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, Path, Query, Response
+
+from zhivai.api.deps import get_device_service, require_read, require_write
+from zhivai.schemas.device import DeviceCreate, DeviceListOut, DeviceRead, DeviceUpdate
+from zhivai.services.device_service import DeviceService
+
+router = APIRouter(prefix="/devices", tags=["devices"])
+ServiceDep = Annotated[DeviceService, Depends(get_device_service)]
+DeviceId = Annotated[int, Path(ge=1, le=2_147_483_647)]
+
+
+@router.get("", dependencies=[Depends(require_read)])
+async def list_devices(
+    service: ServiceDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    cursor: Annotated[int | None, Query(ge=1, le=2_147_483_647)] = None,
+    q: Annotated[str | None, Query(min_length=1, max_length=32)] = None,
+    workshop: Annotated[str | None, Query(min_length=1, max_length=32)] = None,
+) -> DeviceListOut:
+    return await service.list(limit=limit, cursor=cursor, q=q, workshop=workshop)
+
+
+@router.post("", status_code=201, dependencies=[Depends(require_write)])
+async def create_device(payload: DeviceCreate, response: Response, service: ServiceDep) -> DeviceRead:
+    device = await service.create(payload)
+    response.headers["Location"] = f"/api/v1/devices/{device.id}"
+    response.headers["ETag"] = _etag(device)
+    return device
+
+
+@router.get(
+    "/{device_id}",
+    response_model=DeviceRead,
+    dependencies=[Depends(require_read)],
+    responses={304: {"description": "设备未变更"}},
+)
+async def get_device(
+    device_id: DeviceId,
+    response: Response,
+    service: ServiceDep,
+    if_none_match: Annotated[str | None, Header()] = None,
+) -> DeviceRead | Response:
+    device = await service.get(device_id)
+    tag = _etag(device)
+    if if_none_match and any(
+        entry.strip().removeprefix("W/") in {tag, "*"} for entry in if_none_match.split(",")
+    ):
+        return Response(status_code=304, headers={"ETag": tag})
+    response.headers["ETag"] = tag
+    return device
+
+
+@router.patch("/{device_id}", dependencies=[Depends(require_write)])
+async def update_device(device_id: DeviceId, payload: DeviceUpdate, service: ServiceDep) -> DeviceRead:
+    return await service.update(device_id, payload)
+
+
+@router.delete("/{device_id}", status_code=204, dependencies=[Depends(require_write)])
+async def delete_device(device_id: DeviceId, service: ServiceDep) -> Response:
+    await service.delete(device_id)
+    return Response(status_code=204)
+
+
+def _etag(device: DeviceRead) -> str:
+    return f'"{sha256(device.model_dump_json().encode()).hexdigest()}"'

@@ -11,7 +11,9 @@ dist/
 .mypy_cache/
 .ruff_cache/
 .coverage
+.coverage.*
 htmlcov/
+zhivai-dev.db
 
 # ===== 配置与密钥 =====
 .env

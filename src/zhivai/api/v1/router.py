@@ -6,7 +6,9 @@
 
 from fastapi import APIRouter
 
-from zhivai.api.v1.endpoints import health
+from zhivai.api.v1.endpoints import devices, health, streams
 
 api_router = APIRouter()
 api_router.include_router(health.router)
+api_router.include_router(devices.router)
+api_router.include_router(streams.router)

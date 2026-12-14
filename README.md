@@ -3,22 +3,40 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 1 / p1-05 装饰器与函数式技巧**，已加入计时、重试与工具注册装饰器。
+> 当前进度：**阶段 1 / p1-22 后端骨架**。设备可持久化，API 支持 CRUD、搜索、游标分页和设备快照流。
 
 ---
 
 ## 快速开始
 
-```powershell
-git clone https://github.com/Lucifer25880/Zhiv.git
-cd Zhiv
+使用 Docker Compose 启动 MySQL、Redis、迁移任务和 API。迁移成功后 API 才启动。
 
-uv sync                        # 1. 装依赖（含 dev 组）
-Copy-Item .env.example .env    # 2. 生成本地配置
-.\scripts\dev.ps1 dev          # 3. 起服务 → http://127.0.0.1:8000/docs
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+docker compose up -d --build --wait
+docker compose ps
 ```
 
-装了 `make` 的话等价于 `make install && make dev`。
+打开 [Swagger UI](http://127.0.0.1:8000/docs)。`docker compose down` 会停止服务，MySQL 数据保留在命名卷中。
+
+也可以先在本机准备 MySQL 和 Redis，再运行开发服务器：
+
+```powershell
+uv sync --locked
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+uv run alembic upgrade head
+.\scripts\dev.ps1 dev
+```
+
+在 Windows 上只想试用设备 CRUD 时，可用持久化 SQLite 文件和无缓存的本地配置：
+
+```powershell
+$env:DATABASE_URL = 'sqlite+aiosqlite:///./zhivai-dev.db'
+# SQLite 演示禁用 Redis，保留启动、迁移和 HTTP 接口。
+$env:REDIS_URL = 'disabled'
+uv run alembic upgrade head
+.\scripts\dev.ps1 dev
+```
 
 | 命令 | 作用 |
 |---|---|
@@ -46,9 +64,12 @@ Zhiv/
 │   │           └── health.py   # /health/live、/health/ready
 │   ├── schemas/                # Pydantic 请求/响应模型
 │   ├── domain/                 # 独立于 HTTP、数据库的领域对象
+│   ├── db/                     # SQLAlchemy 模型和连接池
 │   ├── services/               # 业务逻辑（不依赖 HTTP）
 │   └── repositories/           # 数据访问（只依赖 Session）
 ├── tests/                      # pytest：接口、配置、快速失败
+├── migrations/                 # Alembic 版本与回滚
+├── compose.yaml                # MySQL、Redis、迁移、API
 ├── scripts/dev.ps1             # Windows 任务入口（免 make）
 ├── pyproject.toml              # 依赖 + ruff/mypy/pytest 配置
 ├── Makefile
@@ -72,6 +93,11 @@ Zhiv/
 |---|---|---|
 | GET | `/api/v1/health/live` | 存活探针。**不检查依赖**，避免依赖抖动引发重启雪崩 |
 | GET | `/api/v1/health/ready` | 就绪探针。依赖不可用时摘流量，不重启 |
+| GET | `/api/v1/devices` | 支持 `limit`、`cursor`、`q` 和 `workshop`；用 `next_cursor` 取下一页 |
+| POST | `/api/v1/devices` | 创建后返回 201 和 `Location`，设备编号冲突返回 409 |
+| GET / PATCH / DELETE | `/api/v1/devices/{device_id}` | 查询、部分更新或软删除；详情支持 ETag，删除返回 204 |
+| SSE | `/api/v1/devices/{device_id}/events` | 设备快照与完成事件，可用 `Last-Event-ID` 续读 |
+| WebSocket | `/api/v1/devices/{device_id}/events/ws` | 发送 `{"type":"start"}` 请求快照，或 `{"type":"cancel"}` 取消 |
 | GET | `/docs` | Swagger UI |
 | GET | `/openapi.json` | OpenAPI 文档 |
 
@@ -79,6 +105,14 @@ Zhiv/
 curl http://127.0.0.1:8000/api/v1/health/live
 # {"status":"ok","app":"zhivai","version":"0.1.0","env":"dev","time":"..."}
 ```
+
+在 Swagger 或 HTTP 客户端用以下请求体创建第一台设备：
+
+```json
+{"code":"ZH-A-000001","name":"一号循环泵","workshop":"泵站 A","status":"online"}
+```
+
+API 错误包含 `code`、`message`、`request_id` 和 `detail`。传入合法 `X-Request-ID` 可关联日志和响应。PATCH 省略字段时保留原值，显式传入 `null` 返回 422。
 
 ---
 
@@ -89,12 +123,34 @@ curl http://127.0.0.1:8000/api/v1/health/live
 | 变量 | 必填 | 默认 | 说明 |
 |---|---|---|---|
 | `DATABASE_URL` | ✅ | — | MySQL 连接串，缺失则**启动失败** |
-| `REDIS_URL` | | `redis://127.0.0.1:6379/0` | 缓存 |
+| `REDIS_URL` | | `redis://127.0.0.1:6379/0` | 缓存和写限流；本地演示可设 `disabled` |
+| `DEVICE_CACHE_TTL` | | `30` | 详情缓存有效期，单位秒 |
+| `DEVICE_WRITE_LIMIT` | | `120` | 每个来源 IP 每分钟的写入上限，设 `0` 可禁用 |
+| `DEVICE_READ_TOKEN` / `DEVICE_WRITE_TOKEN` | | 空 | 本地可留空；生产必须配置写令牌，读写令牌须不同 |
 | `ENV` | | `dev` | `dev` / `test` / `prod` |
 | `LLM_API_KEY` | | 空 | 阶段 2 起使用 |
 | `LOG_LEVEL` | | `INFO` | |
 
 `.env` 在 `.gitignore` 里，`.env.example` 才提交。
+
+配置令牌后，客户端可发送 `Authorization: Bearer <token>`。浏览器流式读接口也支持 `zhivai_token` Cookie。Compose 示例只发布本机端口，部署时需要单独配置身份校验和 HTTPS。
+
+设备详情缓存采用 Cache-Aside。事务提交后删除缓存，单进程内同一设备的缓存回填与写入串行执行。Redis 暂时不可用时详情回源数据库，旧缓存受 TTL 限制。多副本部署时缓存失效为最终一致。
+
+## 阶段验收
+
+```powershell
+.\scripts\dev.ps1 check
+uv run pytest --cov=zhivai --cov-fail-under=80
+uv run python scripts/stage1_smoke.py
+git config --local core.hooksPath .githooks
+```
+
+Windows 中文路径下可先运行 `$env:PYTHONUTF8 = '1'`，再用 `uv run pytest -n 2 --cov=zhivai --cov-fail-under=80` 执行并行测试，避免 worker 启动时的路径编码错误。
+
+`stage1_smoke.py` 检查运行中的 Compose 栈，包括依赖就绪、并发写入冲突、缓存失效及软删除。CI 会在独立库验证迁移升级与回滚，并比较十万行数据下游标和偏移查询的 P95。压测脚本只接受空设备表，插入的样本在事务结束时回滚。
+
+多份日志可通过 `uv run --directory src python -m zhivai.services.log_worker --workers 4 <文件1> <文件2>` 并发统计。队列有容量上限，读取工作交给线程。协程被取消后，已经开始执行的文件读取会自行完成并关闭文件。
 
 ---
 
@@ -163,6 +219,6 @@ uv run --directory src python -m zhivai.services.log_stream C:\path\to\alarms.js
 
 ## 下一节
 
-**p1-06 异常体系与错误分层** —— 让错误可定位、可分类、可安全表达。
+**阶段 2 / p2-01 大模型全景**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

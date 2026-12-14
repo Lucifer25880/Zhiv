@@ -8,7 +8,9 @@ import os
 from collections.abc import AsyncIterator, Iterator
 
 import pytest
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 # 必须在 import zhivai 之前设置：Settings 在导入期就会读取环境变量。
 os.environ.setdefault("DATABASE_URL", "mysql+asyncmy://zhivai:dev@127.0.0.1:3306/zhivai_test")
@@ -26,11 +28,23 @@ def _isolate_env() -> Iterator[None]:
 
 
 @pytest.fixture
-async def client() -> AsyncIterator[AsyncClient]:
-    """不启动真实端口的 ASGI 客户端。"""
+def app() -> FastAPI:
+    from zhivai.core.settings import Settings
     from zhivai.main import create_app
 
-    app = create_app()
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac
+    settings = Settings(DATABASE_URL="sqlite+aiosqlite:///:memory:", redis_url="", env="test", _env_file=None)
+    return create_app(settings)
+
+
+@pytest.fixture
+async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
+    """使用真实 SQL 会话和隔离的内存数据库。"""
+    from zhivai.db.models import Base
+
+    async with app.router.lifespan_context(app):
+        engine: AsyncEngine = app.state.engine
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        transport = ASGITransport(app=app, raise_app_exceptions=False)
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            yield ac

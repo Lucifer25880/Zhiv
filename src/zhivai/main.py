@@ -3,34 +3,52 @@
 ``uv run uvicorn zhivai.main:app --reload``
 """
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from zhivai import __version__
+from zhivai.api.errors import RequestContextMiddleware, install_error_handlers
 from zhivai.api.v1.router import api_router
-from zhivai.core.settings import get_settings
+from zhivai.core.settings import Settings, get_settings
+from zhivai.db.session import make_engine
+from zhivai.services.device_cache import DeviceCache
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """启动与关闭钩子。
+    """连接按需建立，停机时释放资源。"""
+    settings: Settings = app.state.settings
+    logging.basicConfig(level=settings.log_level, format="%(levelname)s %(name)s %(message)s")
+    engine = make_engine(settings.database_url.get_secret_value())
+    app.state.engine = engine
+    app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    redis = None
+    try:
+        if settings.redis_url and settings.redis_url != "disabled":
+            redis = Redis.from_url(
+                settings.redis_url, decode_responses=True, socket_timeout=1, socket_connect_timeout=1
+            )
+        app.state.redis = redis
+        app.state.device_cache = DeviceCache(redis, ttl=settings.device_cache_ttl)
+        yield
+    finally:
+        try:
+            if redis is not None:
+                await redis.aclose()
+        finally:
+            await engine.dispose()
 
-    阶段 1 只做配置校验的"最后一道门"：配置在 import 时已解析过一次，
-    这里再确认一遍，保证拿到的是同一个实例。
-    """
-    settings = get_settings()
-    app.state.settings = settings
-    yield
-    # 阶段 2 起在这里关闭 HTTP 客户端；阶段 3 起在这里释放连接池。
 
-
-def create_app() -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:
     # 提前触发一次配置解析：缺必填项时在建 app 阶段就崩，
     # 而不是等到第一个请求进来才 500。
-    get_settings()
+    settings = settings or get_settings()
     app = FastAPI(
         title="ZhivAI 智维 Agent API",
         description="企业级智能运维 Agent 平台后端",
@@ -40,6 +58,10 @@ def create_app() -> FastAPI:
         redoc_url=None,
         openapi_url="/openapi.json",
     )
+    app.state.settings = settings
+    app.dependency_overrides[get_settings] = lambda: settings
+    app.add_middleware(RequestContextMiddleware)
+    install_error_handlers(app)
 
     app.add_middleware(
         CORSMiddleware,

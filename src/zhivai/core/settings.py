@@ -7,9 +7,9 @@
 """
 
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,17 +21,20 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
+        env_ignore_empty=True,
     )
 
     app_name: str = "zhivai"
     env: Literal["dev", "test", "prod"] = "dev"
     debug: bool = False
-    log_level: str = "INFO"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
-    # 数据库与缓存。第一阶段还不连库，但配置项先立好，
-    # 这样 p1-13 / p1-17 接 MySQL 与 Redis 时不用改骨架。
     database_url: SecretStr = Field(alias="DATABASE_URL")
     redis_url: str = "redis://127.0.0.1:6379/0"
+    device_cache_ttl: int = Field(30, gt=0, le=3600)
+    device_write_limit: int = Field(120, ge=0, le=10000)
+    device_read_token: SecretStr | None = None
+    device_write_token: SecretStr | None = None
 
     # 模型接入（阶段 2 起使用）
     llm_api_key: SecretStr | None = None
@@ -39,6 +42,16 @@ class Settings(BaseSettings):
     @property
     def is_prod(self) -> bool:
         return self.env == "prod"
+
+    @model_validator(mode="after")
+    def validate_auth(self) -> Self:
+        if self.is_prod and (
+            not self.device_write_token or not self.redis_url or self.redis_url == "disabled"
+        ):
+            raise ValueError("prod 环境必须配置 DEVICE_WRITE_TOKEN 和 REDIS_URL")
+        if self.device_read_token and self.device_read_token == self.device_write_token:
+            raise ValueError("读写令牌必须不同")
+        return self
 
 
 @lru_cache

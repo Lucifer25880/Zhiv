@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 1 / p1-03 对象模型与数据类**，已有可运行的 FastAPI 骨架、设备领域模型和内存查询。
+> 当前进度：**阶段 1 / p1-04 迭代器、生成器与上下文管理器**，ZhivAI 已能流式读取设备日志。
 
 ---
 
@@ -145,8 +145,18 @@ uv run --directory src python -m zhivai.domain.device
 
 `Device` 使用关键字参数构造，例如 `Device(device_id="edge-001", site="华东-1", status=DeviceStatus.OFFLINE)`。设备编号以 `edge-` 或 `gw-` 开头，后面要有编号。设备快照可哈希，可用 `dataclasses.replace()` 创建状态或固件更新后的新快照，`dict(device)` 提供设备 ID、站点和状态三个日志字段。`MemorySource.list()` 的状态筛选同时接受枚举成员和原有的状态字符串。
 
+## 流式读取设备日志
+
+```powershell
+uv run --directory src python -m zhivai.services.log_stream C:\path\to\alarms.jsonl
+```
+
+命令按告警级别计数，也可传入 `.csv` 文件。文件使用 UTF-8，记录必填 `device_id` 和 `level`，可选 `ts` 和 `message`。例如一条 JSONL 记录为 `{"device_id":"edge-001","level":"critical","ts":1.0,"message":"overheat"}`。程序跳过无效记录并报告行号。无效 CSV 表头、无法解析的 CSV 引号结构及文件读取错误会中止本次统计。
+
+代码调用时，在 `with read_jsonl(path)` 中逐条消费，或在 `with read_csv_batches(path, size)` 中按批消费。提前退出 `with` 会关闭文件。
+
 ## 下一节
 
-**p1-04 迭代器、生成器与上下文管理器** —— 用惰性求值处理大文件与流式数据。
+**p1-05 装饰器与函数式技巧** —— 写出能保留函数签名的装饰器。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

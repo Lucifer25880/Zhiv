@@ -40,6 +40,10 @@ jobs:
       - run: docker compose run --rm migrate alembic upgrade head
       - run: docker compose run --rm migrate alembic downgrade base
       - run: docker compose up -d --wait --wait-timeout 120 api
+      - name: Verify bundled device console
+        run: |
+          curl --fail --silent http://127.0.0.1:8000/ | grep 'ZhivAI 智维'
+          curl --fail --silent http://127.0.0.1:8000/docs | grep 'Swagger UI'
       - name: Benchmark cursor and offset on 100,000 MySQL rows
         run: docker compose exec -T -e PYTHONPATH=/app/src api python - < scripts/benchmark_devices.py
       - run: uv run python scripts/stage1_smoke.py --expect-rate-limit

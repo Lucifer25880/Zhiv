@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 1 / p1-22 后端骨架**。设备可持久化，API 支持 CRUD、搜索、游标分页和设备快照流。
+> 当前进度：**阶段 1 / p1-22 后端骨架与设备管理前端**。Vue 控制台已接入真实设备 CRUD、搜索和游标分页。
 
 ---
 
@@ -17,7 +17,21 @@ docker compose up -d --build --wait
 docker compose ps
 ```
 
-打开 [Swagger UI](http://127.0.0.1:8000/docs)。`docker compose down` 会停止服务，MySQL 数据保留在命名卷中。
+打开 [ZhivAI 控制台](http://127.0.0.1:8000/) 或 [Swagger UI](http://127.0.0.1:8000/docs)。`docker compose down` 会停止服务，MySQL 数据保留在命名卷中。Docker 镜像会构建并内置前端资源。
+
+## 前端开发
+
+前端位于 `frontend/`，采用 Vue 3、TypeScript、Pinia 和 Vite。启动后端后，在另一个终端运行：
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+打开 [开发控制台](http://127.0.0.1:5173/)。Vite 将 `/api`、`/docs` 和 `/openapi.json` 代理到 `127.0.0.1:8000`。如使用其他后端地址，在启动前设置 `ZHIV_API_ORIGIN`。
+
+控制台支持真实设备列表、新增、编辑、详情、软删除、按设备名称或编号搜索、车间精确筛选、游标分页。状态统计对应当前页。如果服务端开启令牌校验，点击访问设置输入访问令牌，令牌保留在当前页面内存中。`npm run build` 会进行 TypeScript 检查并生成生产资源，构建后本地 FastAPI 也会自动提供根路径页面。
 
 也可以先在本机准备 MySQL 和 Redis，再运行开发服务器：
 

@@ -1,0 +1,55 @@
+import type { Device, DeviceInput, DevicePage, DeviceQuery, Health } from './types'
+
+interface ErrorBody {
+  code?: string
+  message?: string
+  request_id?: string
+}
+
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string, readonly requestId?: string) {
+    super(message)
+  }
+}
+
+export function createApi(token: () => string) {
+  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers = new Headers(init.headers)
+    const key = token()
+    if (key) headers.set('Authorization', `Bearer ${key}`)
+    if (init.body) headers.set('Content-Type', 'application/json')
+
+    const response = await fetch(`/api/v1${path}`, { ...init, headers })
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({})) as ErrorBody
+      throw new ApiError(response.status, body.code || `HTTP_${response.status}`,
+        body.message || `请求失败 (${response.status})`, body.request_id)
+    }
+    if (response.status === 204) return undefined as T
+    return await response.json() as T
+  }
+
+  return {
+    list(query: DeviceQuery, signal?: AbortSignal) {
+      const params = new URLSearchParams({ limit: String(query.limit) })
+      if (query.cursor != null) params.set('cursor', String(query.cursor))
+      if (query.q) params.set('q', query.q)
+      if (query.workshop) params.set('workshop', query.workshop)
+      return request<DevicePage>(`/devices?${params}`, { signal })
+    },
+    get(id: number, signal?: AbortSignal) { return request<Device>(`/devices/${id}`, { signal }) },
+    create(payload: DeviceInput) {
+      return request<Device>('/devices', { method: 'POST', body: JSON.stringify(payload) })
+    },
+    update(id: number, payload: Omit<DeviceInput, 'code'>) {
+      return request<Device>(`/devices/${id}`, { method: 'PATCH', body: JSON.stringify(payload) })
+    },
+    remove(id: number) { return request<void>(`/devices/${id}`, { method: 'DELETE' }) },
+    async health(signal?: AbortSignal): Promise<Health> {
+      // 503 的响应也包含真实依赖状态。
+      const response = await fetch('/api/v1/health/ready', { signal })
+      if (response.ok || response.status === 503) return await response.json() as Health
+      throw new Error('无法获取服务状态')
+    },
+  }
+}

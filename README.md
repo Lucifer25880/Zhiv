@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 1 / p1-22 后端骨架与设备管理前端**。Vue 控制台已接入真实设备 CRUD、搜索和游标分页。
+> 当前进度：**阶段 2 / p2-01 大模型全景**。设备管理控制台已接通，新增可替换的文本模型调用契约和命令行探测。
 
 ---
 
@@ -231,8 +231,22 @@ uv run --directory src python -m zhivai.services.log_stream C:\path\to\alarms.js
 - `@retry` 和 `@async_retry` 用于可安全重复执行的操作。异步版只重试 `RetryableError`，支持次数上限、带抖动的指数退避和总预算。总预算到期时优先抛出最近一次可重试异常，首次调用超时则抛出 `TimeoutError`。
 - `@register_tool(name)` 按名称登记工具类，重复注册抛出 `ValueError`。
 
+## 大模型探测
+
+在 `.env` 中填写所用兼容服务的 `LLM_BASE_URL`、`LLM_MODEL` 和 `LLM_API_KEY`。使用本地 Ollama 时可把基址设为 `http://127.0.0.1:11434/v1`，模型名填写本机已安装的模型，并设置非空的占位密钥。换服务时只需修改配置。
+
+```powershell
+$env:PYTHONPATH = 'src'
+uv run python -m zhivai.llm.probe '1 号泵昨天几点跳闸？'
+uv run python -m zhivai.llm.probe '1 号泵昨天几点跳闸？' --stream --max-tokens 128
+```
+
+请求链路为消息序列 → Chat Completions → 分词与预填充 → 解码直到结束 → 返回模型标识、结束原因和用量。流式探测按首段可见文本计算 TTFT（包含网络和预填充时间）；总耗时含完整输出时间。流式或普通响应的用量来自服务端，缺失时显示 `null`。
+
+按供应商官方单价填写 `LLM_INPUT_PRICE_USD`、`LLM_OUTPUT_PRICE_USD`（美元/百万 token）后可以估算费用。该基础算法按两个方向的总 token 数计费。缓存优惠、其他计费项和货币换算由后续课程扩展。若兼容服务不支持 `stream_options`，设置 `LLM_STREAM_USAGE=false`。
+
 ## 下一节
 
-**阶段 2 / p2-01 大模型全景**。
+**阶段 2 / p2-02 Transformer 与注意力**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

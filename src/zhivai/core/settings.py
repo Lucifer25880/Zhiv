@@ -6,6 +6,7 @@
 3. 敏感值一律用 ``SecretStr``，避免 print/log 泄漏明文。
 """
 
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal, Self
 
@@ -38,6 +39,11 @@ class Settings(BaseSettings):
 
     # 模型接入（阶段 2 起使用）
     llm_api_key: SecretStr | None = None
+    llm_base_url: str | None = None
+    llm_model: str | None = None
+    llm_stream_usage: bool = True
+    llm_input_price_usd: Decimal | None = Field(None, ge=0, allow_inf_nan=False)
+    llm_output_price_usd: Decimal | None = Field(None, ge=0, allow_inf_nan=False)
 
     @property
     def is_prod(self) -> bool:

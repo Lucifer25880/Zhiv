@@ -15,9 +15,9 @@ from zhivai.core.settings import Settings, get_settings
 from zhivai.llm.context import ContextBuilder, Evidence
 from zhivai.llm.contracts import Usage
 from zhivai.llm.openai_provider import OpenAIProvider
+from zhivai.llm.prompts import Diagnosis, PromptId, render_diagnose, system_prompt
 from zhivai.llm.sampling import PROFILES, get_profile
 
-SYSTEM_PROMPT = "你是智维平台的设备运维助手。仅根据给定证据回答，信息不足时说明需要查询监控系统。"
 logger = logging.getLogger(__name__)
 
 
@@ -31,6 +31,7 @@ async def probe(
     deep_read: bool = False,
     sampling_profile: str = "chat",
     seed: int | None = None,
+    prompt_id: PromptId = "assistant",
 ) -> dict[str, object]:
     if not settings.llm_base_url or not settings.llm_model or not settings.llm_api_key:
         raise ValueError("请配置 LLM_BASE_URL、LLM_MODEL 和 LLM_API_KEY")
@@ -43,12 +44,17 @@ async def probe(
         max_tokens,
     )
     context = ContextBuilder(settings.llm_model, settings.llm_context_window).build(
-        system=SYSTEM_PROMPT, question=question, output=max_tokens, evidence=evidence, deep_read=deep_read
+        system=system_prompt(prompt_id),
+        question=question,
+        output=max_tokens,
+        evidence=evidence,
+        deep_read=deep_read,
     )
     budget = context.budget
     truncated = bool(context.dropped or context.history_dropped)
     logger.info(
-        "tokens_in=%d truncated=%s estimated=%s kept=%d dropped=%d prefix_key=%s",
+        "prompt_id=%s tokens_in=%d truncated=%s estimated=%s kept=%d dropped=%d prefix_key=%s",
+        prompt_id,
         budget.tokens_in,
         truncated,
         budget.estimated,
@@ -113,7 +119,51 @@ async def probe(
         "sampling_profile": sampling_profile,
         "seed": seed,
         "max_tokens": max_tokens,
+        "prompt_id": prompt_id,
     }
+
+
+async def diagnose(
+    settings: Settings,
+    *,
+    model: str,
+    rpm: int,
+    alarm_text: str,
+    max_tokens: int = 256,
+    evidence: Sequence[Evidence] = (),
+    deep_read: bool = False,
+    stream: bool = False,
+    seed: int | None = None,
+) -> dict[str, object]:
+    question = render_diagnose(model=model, rpm=rpm, alarm_text=alarm_text)
+    attempts: list[dict[str, object]] = []
+    for attempt in (1, 2):
+        result = await probe(
+            settings,
+            question,
+            stream=stream,
+            max_tokens=max_tokens,
+            evidence=evidence,
+            deep_read=deep_read,
+            sampling_profile="extract",
+            seed=seed,
+            prompt_id="diagnose",
+        )
+        attempts.append({key: value for key, value in result.items() if key != "text"})
+        try:
+            if result["finish_reason"] in ("length", "content_filter", "tool_calls"):
+                raise ValueError("诊断输出未正常结束")
+            text = result["text"]
+            if not isinstance(text, str):
+                raise ValueError("诊断输出必须为文本")
+            diagnosis = Diagnosis.model_validate_json(text)
+        except ValueError:
+            logger.warning("prompt_id=diagnose attempt=%d validation=failed", attempt)
+            question += "\n请严格按指定 JSON 格式返回完整对象。"
+            continue
+        logger.info("prompt_id=diagnose attempt=%d validation=ok", attempt)
+        return {"diagnosis": diagnosis.model_dump(), "attempts": attempts}
+    raise ValueError("诊断输出连续两次未通过 JSON 校验")
 
 
 def main() -> None:
@@ -121,13 +171,19 @@ def main() -> None:
     parser.add_argument("question")
     parser.add_argument("--stream", action="store_true")
     parser.add_argument("--max-tokens", type=int)
-    parser.add_argument("--profile", choices=PROFILES, default="chat")
+    parser.add_argument("--profile", choices=PROFILES)
     parser.add_argument("--seed", type=int)
     parser.add_argument("--evidence-file", action="append", type=Path, default=[])
     parser.add_argument("--deep-read", action="store_true", help="要求完整保留所提供的资料")
+    parser.add_argument("--diagnose", action="store_true", help="将输入作为告警描述执行结构化诊断")
+    parser.add_argument("--device-model")
+    parser.add_argument("--rated-rpm", type=int)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
-    max_tokens = args.max_tokens if args.max_tokens is not None else get_profile(args.profile).max_tokens
+    profile = args.profile or ("extract" if args.diagnose else "chat")
+    if args.diagnose and (not args.device_model or not args.rated_rpm or profile != "extract"):
+        parser.error("诊断需要 --device-model、--rated-rpm 及 extract 配置")
+    max_tokens = args.max_tokens if args.max_tokens is not None else get_profile(profile).max_tokens
     if max_tokens < 1:
         parser.error("--max-tokens 必须为正整数")
     try:
@@ -135,18 +191,33 @@ def main() -> None:
             Evidence(f"file-{index}", path.read_text(encoding="utf-8"))
             for index, path in enumerate(args.evidence_file, 1)
         ]
-        result = asyncio.run(
-            probe(
-                get_settings(),
-                args.question,
-                stream=args.stream,
-                max_tokens=max_tokens,
-                evidence=evidence,
-                deep_read=args.deep_read,
-                sampling_profile=args.profile,
-                seed=args.seed,
+        if args.diagnose:
+            result = asyncio.run(
+                diagnose(
+                    get_settings(),
+                    model=args.device_model,
+                    rpm=args.rated_rpm,
+                    alarm_text=args.question,
+                    max_tokens=max_tokens,
+                    evidence=evidence,
+                    deep_read=args.deep_read,
+                    stream=args.stream,
+                    seed=args.seed,
+                )
             )
-        )
+        else:
+            result = asyncio.run(
+                probe(
+                    get_settings(),
+                    args.question,
+                    stream=args.stream,
+                    max_tokens=max_tokens,
+                    evidence=evidence,
+                    deep_read=args.deep_read,
+                    sampling_profile=profile,
+                    seed=args.seed,
+                )
+            )
     except OSError as exc:
         parser.exit(1, f"读取资料失败：{type(exc).__name__}\n")
     except ValueError as exc:

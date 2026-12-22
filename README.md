@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 2 / p2-05 采样参数与解码**。新增按任务命名的采样配置和解码实验。
+> 当前进度：**阶段 2 / p2-06 Prompt 基础**。新增可复用提示词模板与结构化告警诊断。
 
 ---
 
@@ -292,8 +292,20 @@ uv run python -m zhivai.llm.probe '1 号泵昨天几点跳闸？' --stream --max
 
 `uv run python scripts/sampling_demo.py` 可离线比较温度、top-p 和固定种子采样。
 
+## 提示词模板与告警诊断
+
+`zhivai.llm.prompts` 集中管理系统提示词与诊断输入模板。诊断模板含角色、任务、上下文、约束和输出格式五部分，设备档案及告警描述作为 JSON 传入用户消息。
+
+在配置模型服务并设置 `PYTHONPATH` 后，可运行：
+
+```powershell
+uv run python -m zhivai.llm.probe '轴承温度持续偏高' --diagnose --device-model 'P-101' --rated-rpm 1500
+```
+
+诊断使用 `extract` 采样配置，返回 `diagnosis`（等级、依据、最多三项检查）和每次调用的用量、耗时等指标。模型输出经 Pydantic 校验，首次格式错误或异常截断时重试一次。日志记录模板编号与校验结果，避免直接输出现场资料。
+
 ## 下一节
 
-**阶段 2 / p2-06 Prompt 基础**。
+**阶段 2 / p2-07 Prompt 进阶**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

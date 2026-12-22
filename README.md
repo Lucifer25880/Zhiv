@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 2 / p2-04 上下文窗口**。新增按预算装配证据、保留近期对话与记录来源的上下文构建器。
+> 当前进度：**阶段 2 / p2-05 采样参数与解码**。新增按任务命名的采样配置和解码实验。
 
 ---
 
@@ -279,8 +279,21 @@ uv run python -m zhivai.llm.probe '1 号泵昨天几点跳闸？' --stream --max
 
 配置 `LLM_CONTEXT_WINDOW` 后，可用 `uv run python -m zhivai.llm.probe "告警原因是什么？" --evidence-file report.txt --deep-read` 发起深读。须从仓库根目录运行，并按上一节设置 `PYTHONPATH`。
 
+## 采样与解码
+
+| 配置 | Temperature | Top-p | 默认输出 Token |
+|---|---:|---:|---:|
+| `extract` | 0 | 1 | 256 |
+| `classify` | 0 | 1 | 16 |
+| `chat` | 0.6 | 0.9 | 1024 |
+| `summary` | 0.3 | 1 | 800 |
+
+探测命令默认使用 `chat`。例如 `uv run python -m zhivai.llm.probe "提取设备编号" --profile extract --max-tokens 64`，也可以通过 `--seed 42` 请求服务端使用固定种子（需模型支持）。日志记录配置、种子和实际输出上限。
+
+`uv run python scripts/sampling_demo.py` 可离线比较温度、top-p 和固定种子采样。
+
 ## 下一节
 
-**阶段 2 / p2-05 采样参数与解码**。
+**阶段 2 / p2-06 Prompt 基础**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

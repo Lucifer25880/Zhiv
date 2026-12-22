@@ -15,6 +15,7 @@ from zhivai.core.settings import Settings, get_settings
 from zhivai.llm.context import ContextBuilder, Evidence
 from zhivai.llm.contracts import Usage
 from zhivai.llm.openai_provider import OpenAIProvider
+from zhivai.llm.sampling import PROFILES, get_profile
 
 SYSTEM_PROMPT = "你是智维平台的设备运维助手。仅根据给定证据回答，信息不足时说明需要查询监控系统。"
 logger = logging.getLogger(__name__)
@@ -28,9 +29,19 @@ async def probe(
     max_tokens: int,
     evidence: Sequence[Evidence] = (),
     deep_read: bool = False,
+    sampling_profile: str = "chat",
+    seed: int | None = None,
 ) -> dict[str, object]:
     if not settings.llm_base_url or not settings.llm_model or not settings.llm_api_key:
         raise ValueError("请配置 LLM_BASE_URL、LLM_MODEL 和 LLM_API_KEY")
+    sampling = get_profile(sampling_profile)
+    logger.info(
+        "model=%s sampling_profile=%s seed=%s max_tokens=%d",
+        settings.llm_model,
+        sampling_profile,
+        seed,
+        max_tokens,
+    )
     context = ContextBuilder(settings.llm_model, settings.llm_context_window).build(
         system=SYSTEM_PROMPT, question=question, output=max_tokens, evidence=evidence, deep_read=deep_read
     )
@@ -57,7 +68,9 @@ async def probe(
         max_retries=0,
         timeout=30,
     ) as client:
-        provider = OpenAIProvider(client, model, stream_usage=settings.llm_stream_usage)
+        provider = OpenAIProvider(
+            client, model, stream_usage=settings.llm_stream_usage, sampling=sampling, seed=seed
+        )
         start = perf_counter()
         if stream:
             async with aclosing(provider.stream(messages, max_tokens=max_tokens)) as events:
@@ -97,6 +110,9 @@ async def probe(
         "evidence_kept": context.kept,
         "evidence_dropped": context.dropped,
         "prefix_key": context.prefix_key,
+        "sampling_profile": sampling_profile,
+        "seed": seed,
+        "max_tokens": max_tokens,
     }
 
 
@@ -104,12 +120,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("question")
     parser.add_argument("--stream", action="store_true")
-    parser.add_argument("--max-tokens", type=int, default=256)
+    parser.add_argument("--max-tokens", type=int)
+    parser.add_argument("--profile", choices=PROFILES, default="chat")
+    parser.add_argument("--seed", type=int)
     parser.add_argument("--evidence-file", action="append", type=Path, default=[])
     parser.add_argument("--deep-read", action="store_true", help="要求完整保留所提供的资料")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
-    if args.max_tokens < 1:
+    max_tokens = args.max_tokens if args.max_tokens is not None else get_profile(args.profile).max_tokens
+    if max_tokens < 1:
         parser.error("--max-tokens 必须为正整数")
     try:
         evidence = [
@@ -121,9 +140,11 @@ def main() -> None:
                 get_settings(),
                 args.question,
                 stream=args.stream,
-                max_tokens=args.max_tokens,
+                max_tokens=max_tokens,
                 evidence=evidence,
                 deep_read=args.deep_read,
+                sampling_profile=args.profile,
+                seed=args.seed,
             )
         )
     except OSError as exc:

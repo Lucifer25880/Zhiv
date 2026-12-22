@@ -93,6 +93,8 @@ async def test_stream_probe_keeps_final_metadata(monkeypatch: pytest.MonkeyPatch
     def handler(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
         assert payload["stream"] is True
+        assert payload["temperature"] == 0.6 and payload["top_p"] == 0.9
+        assert "seed" not in payload
         assert (payload.get("stream_options") == {"include_usage": True}) is stream_usage
         return httpx.Response(200, text=stream_body(), headers={"Content-Type": "text/event-stream"})
 
@@ -127,6 +129,8 @@ async def test_non_stream_probe_does_not_invent_usage_or_ttft(monkeypatch: pytes
     def handler(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
         assert not payload.get("stream", False)
+        assert payload["temperature"] == 0 and payload["frequency_penalty"] == 0
+        assert payload["seed"] == 42
         assert payload["messages"][0]["role"] == "system"
         return httpx.Response(200, json={**completion_body(), "usage": None})
 
@@ -143,7 +147,10 @@ async def test_non_stream_probe_does_not_invent_usage_or_ttft(monkeypatch: pytes
         llm_model="configured-model",
         llm_api_key=SecretStr("test-key"),
     )
-    result = await probe(settings, "未知设备", stream=False, max_tokens=64)
+    result = await probe(
+        settings, "未知设备", stream=False, max_tokens=64, sampling_profile="extract", seed=42
+    )
+    assert result["sampling_profile"] == "extract" and result["seed"] == 42
     assert result["text"] == "需要查询监控系统"
     assert result["finish_reason"] == "stop"
     assert result["ttft_ms"] is None

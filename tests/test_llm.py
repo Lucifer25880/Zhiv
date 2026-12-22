@@ -3,6 +3,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
+import tiktoken
 from openai import AsyncOpenAI
 from pydantic import SecretStr
 
@@ -10,6 +11,17 @@ from zhivai.core.settings import Settings
 from zhivai.llm.contracts import LLMProvider, Message, Usage
 from zhivai.llm.openai_provider import OpenAIProvider
 from zhivai.llm.probe import probe
+
+
+@pytest.fixture(autouse=True)
+def offline_tokenizer(monkeypatch: pytest.MonkeyPatch) -> None:
+    encoder = tiktoken.Encoding(
+        "test-bytes",
+        pat_str=r"(?s).+",
+        mergeable_ranks={bytes([i]): i for i in range(256)},
+        special_tokens={},
+    )
+    monkeypatch.setattr("zhivai.core.tokens._encoding", lambda _model: (encoder, True))
 
 
 def completion_body() -> dict[str, object]:

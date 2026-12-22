@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 2 / p2-02 Transformer 与注意力**。具备文本模型调用、命令行探测和 KV Cache 容量估算。
+> 当前进度：**阶段 2 / p2-03 Tokenization**。新增模型分词计数、Token 预算与历史裁剪。
 
 ---
 
@@ -259,8 +259,14 @@ uv run python -m zhivai.llm.probe '1 号泵昨天几点跳闸？' --stream --max
 
 计算基于标准 K/V 张量，容量估算扣除权重和预留显存。实际部署需另测框架开销、显存碎片及模型的具体缓存结构。
 
+## Token 预算
+
+`zhivai.core.tokens` 提供 `count_tokens`、`truncate_by_tokens`、`budget_report` 与 `HistoryTrimmer`。已识别的模型使用对应 tiktoken 编码，未知模型使用 `cl100k_base` 近似。对话模板开销也按估算处理，首次使用编码需要下载词表。
+
+配置 `LLM_CONTEXT_WINDOW` 后，探测命令会在发送前检查输入、消息格式与预留输出的总预算。结果会包含 `estimated_prompt_tokens` 和 `context_remaining`，报价仍使用模型服务端实际返回的用量。历史裁剪优先移除完整的旧轮次。
+
 ## 下一节
 
-**阶段 2 / p2-03 Tokenization**。
+**阶段 2 / p2-04 上下文窗口**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

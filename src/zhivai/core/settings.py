@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr | None = None
     llm_base_url: str | None = None
     llm_model: str | None = None
+    llm_context_window: int | None = Field(None, gt=0)
     llm_stream_usage: bool = True
     llm_input_price_usd: Decimal | None = Field(None, ge=0, allow_inf_nan=False)
     llm_output_price_usd: Decimal | None = Field(None, ge=0, allow_inf_nan=False)

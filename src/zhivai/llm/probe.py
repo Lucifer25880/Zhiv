@@ -4,30 +4,48 @@ import argparse
 import asyncio
 import json
 import logging
+from collections.abc import Sequence
 from contextlib import aclosing
+from pathlib import Path
 from time import perf_counter
 
 from openai import APIError, AsyncOpenAI
 
 from zhivai.core.settings import Settings, get_settings
-from zhivai.core.tokens import HistoryTrimmer
-from zhivai.llm.contracts import Message, Usage
+from zhivai.llm.context import ContextBuilder, Evidence
+from zhivai.llm.contracts import Usage
 from zhivai.llm.openai_provider import OpenAIProvider
 
 SYSTEM_PROMPT = "你是智维平台的设备运维助手。仅根据给定证据回答，信息不足时说明需要查询监控系统。"
 logger = logging.getLogger(__name__)
 
 
-async def probe(settings: Settings, question: str, *, stream: bool, max_tokens: int) -> dict[str, object]:
+async def probe(
+    settings: Settings,
+    question: str,
+    *,
+    stream: bool,
+    max_tokens: int,
+    evidence: Sequence[Evidence] = (),
+    deep_read: bool = False,
+) -> dict[str, object]:
     if not settings.llm_base_url or not settings.llm_model or not settings.llm_api_key:
         raise ValueError("请配置 LLM_BASE_URL、LLM_MODEL 和 LLM_API_KEY")
-    history, budget, truncated = HistoryTrimmer(settings.llm_model, settings.llm_context_window).trim(
-        system=SYSTEM_PROMPT, history=[], retrieved=[], question=question, output=max_tokens
+    context = ContextBuilder(settings.llm_model, settings.llm_context_window).build(
+        system=SYSTEM_PROMPT, question=question, output=max_tokens, evidence=evidence, deep_read=deep_read
     )
-    logger.info("tokens_in=%d truncated=%s estimated=%s", budget.tokens_in, truncated, budget.estimated)
-    if budget.remaining is not None and budget.remaining < 0:
-        raise ValueError(f"请求预计超出窗口 {-budget.remaining} token。{budget.advice}")
-    messages = [Message("system", SYSTEM_PROMPT), *history, Message("user", question)]
+    budget = context.budget
+    truncated = bool(context.dropped or context.history_dropped)
+    logger.info(
+        "tokens_in=%d truncated=%s estimated=%s kept=%d dropped=%d prefix_key=%s",
+        budget.tokens_in,
+        truncated,
+        budget.estimated,
+        len(context.kept),
+        len(context.dropped),
+        context.prefix_key,
+    )
+    messages = context.messages
     first_ms: float | None = None
     usage: Usage | None = None
     finish_reason: str | None = None
@@ -76,6 +94,9 @@ async def probe(settings: Settings, question: str, *, stream: bool, max_tokens: 
         "token_count_estimated": budget.estimated,
         "context_remaining": budget.remaining,
         "truncated": truncated,
+        "evidence_kept": context.kept,
+        "evidence_dropped": context.dropped,
+        "prefix_key": context.prefix_key,
     }
 
 
@@ -84,14 +105,29 @@ def main() -> None:
     parser.add_argument("question")
     parser.add_argument("--stream", action="store_true")
     parser.add_argument("--max-tokens", type=int, default=256)
+    parser.add_argument("--evidence-file", action="append", type=Path, default=[])
+    parser.add_argument("--deep-read", action="store_true", help="要求完整保留所提供的资料")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     if args.max_tokens < 1:
         parser.error("--max-tokens 必须为正整数")
     try:
+        evidence = [
+            Evidence(f"file-{index}", path.read_text(encoding="utf-8"))
+            for index, path in enumerate(args.evidence_file, 1)
+        ]
         result = asyncio.run(
-            probe(get_settings(), args.question, stream=args.stream, max_tokens=args.max_tokens)
+            probe(
+                get_settings(),
+                args.question,
+                stream=args.stream,
+                max_tokens=args.max_tokens,
+                evidence=evidence,
+                deep_read=args.deep_read,
+            )
         )
+    except OSError as exc:
+        parser.exit(1, f"读取资料失败：{type(exc).__name__}\n")
     except ValueError as exc:
         parser.exit(1, f"配置或响应无效：{exc}\n")
     except APIError as exc:

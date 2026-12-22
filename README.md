@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 2 / p2-03 Tokenization**。新增模型分词计数、Token 预算与历史裁剪。
+> 当前进度：**阶段 2 / p2-04 上下文窗口**。新增按预算装配证据、保留近期对话与记录来源的上下文构建器。
 
 ---
 
@@ -265,8 +265,22 @@ uv run python -m zhivai.llm.probe '1 号泵昨天几点跳闸？' --stream --max
 
 配置 `LLM_CONTEXT_WINDOW` 后，探测命令会在发送前检查输入、消息格式与预留输出的总预算。结果会包含 `estimated_prompt_tokens` 和 `context_remaining`，报价仍使用模型服务端实际返回的用量。历史裁剪优先移除完整的旧轮次。
 
+## 上下文装配
+
+`ContextBuilder` 优先保留系统提示、当前问题和输出预算，再按相关度装配编号证据及最近对话。日志记录保留、丢弃数量和系统前缀哈希，便于后续跟踪提示与缓存。
+
+| 场景 | 示例窗口 | 资料策略 | 预留输出 |
+|---|---:|---|---:|
+| 日常问答 | 6144 | 最多 8 段，高相关优先 | 1024 |
+| 单份报告深读 | 32768 | 按原顺序保留全部资料，超窗报错 | 2048 |
+| 长会话 | 8192 | 最多近期 6 轮及调用方提供的摘要 | 1024 |
+
+实际窗口取决于模型配置。费用估算仍按实际 Token 用量与配置单价计算。
+
+配置 `LLM_CONTEXT_WINDOW` 后，可用 `uv run python -m zhivai.llm.probe "告警原因是什么？" --evidence-file report.txt --deep-read` 发起深读。须从仓库根目录运行，并按上一节设置 `PYTHONPATH`。
+
 ## 下一节
 
-**阶段 2 / p2-04 上下文窗口**。
+**阶段 2 / p2-05 采样参数与解码**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

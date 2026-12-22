@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 2 / p2-01 大模型全景**。设备管理控制台已接通，新增可替换的文本模型调用契约和命令行探测。
+> 当前进度：**阶段 2 / p2-02 Transformer 与注意力**。具备文本模型调用、命令行探测和 KV Cache 容量估算。
 
 ---
 
@@ -245,8 +245,22 @@ uv run python -m zhivai.llm.probe '1 号泵昨天几点跳闸？' --stream --max
 
 按供应商官方单价填写 `LLM_INPUT_PRICE_USD`、`LLM_OUTPUT_PRICE_USD`（美元/百万 token）后可以估算费用。该基础算法按两个方向的总 token 数计费。缓存优惠、其他计费项和货币换算由后续课程扩展。若兼容服务不支持 `stream_options`，设置 `LLM_STREAM_USAGE=false`。
 
+## 注意力与推理容量
+
+运行 `uv run python scripts/attention_demo.py`，比较单头、三头与十二头注意力。因果掩码保证首位置只能关注自身，每行权重和为 1。
+
+`zhivai.llm.capacity` 提供 KV Cache 字节数、GiB 和单卡理论并发估算。以 32 层、每头 128 维、FP16 为示例：
+
+| KV 头数 | 上下文长度 | 单请求 KV Cache |
+|---:|---:|---:|
+| 32 | 8192 | 4 GiB |
+| 8 | 8192 | 1 GiB |
+| 8 | 32768 | 4 GiB |
+
+计算基于标准 K/V 张量，容量估算扣除权重和预留显存。实际部署需另测框架开销、显存碎片及模型的具体缓存结构。
+
 ## 下一节
 
-**阶段 2 / p2-02 Transformer 与注意力**。
+**阶段 2 / p2-03 Tokenization**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

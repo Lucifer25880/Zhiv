@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 2 / p2-09 Embedding**。新增文本向量化、相似度计算与编码缓存。
+> 当前进度：**阶段 2 / p2-10 向量检索**。新增向量索引接口、精确检索和召回基准。
 
 ---
 
@@ -348,8 +348,20 @@ uv run python -m zhivai.embedding.probe
 
 探测命令输出五条运维资料的余弦相似度矩阵和六条中英文查询的排序，并重复编码验证缓存。测试使用模拟 API 和手工向量验证算法；真实语义及跨语言效果需要配置模型后测量。
 
+## 向量检索
+
+`zhivai.services.retrieval` 提供可替换的 `VectorStore` 协议、NumPy 精确检索实现和连接文本编码器的 `RetrievalService`。本地索引支持切片新增/更新、删除、按租户、文档、版本及机型前置过滤，以及按余弦相似度返回原文和切片 ID。索引绑定完整 Embedding 配置并校验向量维度、归一化和编码角色，避免混用不同向量空间。当前索引保存在内存中，后续接入持久化向量数据库。
+
+离线基准使用固定随机种子的合成向量、精确 Flat 结果作为真值，对 IVF 的 nprobe 1/8/32/64 比较 recall@10、平均耗时与 P95：
+
+```powershell
+uv run python scripts/bench_retrieval.py --size 20000 200000 --output evals/retrieval_report.json
+```
+
+基准报告记录合成数据规模与耗时，仅反映当前机器和实验索引，真实文档的语义检索质量还需模型与知识库数据评测。
+
 ## 下一节
 
-**阶段 2 / p2-10 向量检索**。
+**阶段 2 / p2-11 Function Calling**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

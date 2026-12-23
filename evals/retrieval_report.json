@@ -1,0 +1,95 @@
+{
+  "data": "synthetic unit vectors",
+  "runs": [
+    {
+      "vectors": 20000,
+      "dimensions": 64,
+      "queries": 100,
+      "seed": 42,
+      "clusters": 64,
+      "ivf_build_ms": 37.64420000015889,
+      "results": [
+        {
+          "index": "flat",
+          "nprobe": null,
+          "recall_at_10": 1.0,
+          "mean_ms": 0.12284200000067358,
+          "p95_ms": 0.20422999980382883
+        },
+        {
+          "index": "ivf",
+          "nprobe": 1,
+          "recall_at_10": 0.092,
+          "mean_ms": 0.031145999996624596,
+          "p95_ms": 0.041000000237545464
+        },
+        {
+          "index": "ivf",
+          "nprobe": 8,
+          "recall_at_10": 0.43799999999999994,
+          "mean_ms": 0.3427290000126959,
+          "p95_ms": 0.44061499982035457
+        },
+        {
+          "index": "ivf",
+          "nprobe": 32,
+          "recall_at_10": 0.8780000000000001,
+          "mean_ms": 0.971066999982213,
+          "p95_ms": 1.2581649998310238
+        },
+        {
+          "index": "ivf",
+          "nprobe": 64,
+          "recall_at_10": 1.0,
+          "mean_ms": 1.8958390000170766,
+          "p95_ms": 2.6525700001684527
+        }
+      ]
+    },
+    {
+      "vectors": 200000,
+      "dimensions": 64,
+      "queries": 100,
+      "seed": 42,
+      "clusters": 64,
+      "ivf_build_ms": 487.43259999992006,
+      "results": [
+        {
+          "index": "flat",
+          "nprobe": null,
+          "recall_at_10": 1.0,
+          "mean_ms": 4.423890000011852,
+          "p95_ms": 6.5910600002780475
+        },
+        {
+          "index": "ivf",
+          "nprobe": 1,
+          "recall_at_10": 0.13299999999999998,
+          "mean_ms": 0.4615670000157479,
+          "p95_ms": 0.6237950002059732
+        },
+        {
+          "index": "ivf",
+          "nprobe": 8,
+          "recall_at_10": 0.5099999999999999,
+          "mean_ms": 3.478221000004851,
+          "p95_ms": 4.328604999955132
+        },
+        {
+          "index": "ivf",
+          "nprobe": 32,
+          "recall_at_10": 0.9060000000000004,
+          "mean_ms": 14.847992999984854,
+          "p95_ms": 21.815250000372544
+        },
+        {
+          "index": "ivf",
+          "nprobe": 64,
+          "recall_at_10": 1.0,
+          "mean_ms": 27.55479099999775,
+          "p95_ms": 37.57182999966062
+        }
+      ]
+    }
+  ]
+}

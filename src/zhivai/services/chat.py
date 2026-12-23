@@ -1,0 +1,68 @@
+"""受限的只读工具循环及工具执行摘要。"""
+
+import asyncio
+
+from pydantic import BaseModel
+
+from zhivai.llm.contracts import Message
+from zhivai.llm.prompts import system_prompt
+from zhivai.llm.tool_contracts import ToolMessage, ToolProvider, ToolTurn
+from zhivai.services.tools.registry import ToolExecution, ToolRegistry
+
+
+class ChatResult(BaseModel):
+    answer: str
+    tool_calls: list[ToolExecution]
+    step_limit_reached: bool
+
+
+def _validate_calls(turn: ToolTurn, seen: set[str]) -> None:
+    ids = [call.id for call in turn.calls]
+    if (
+        turn.finish_reason != "tool_calls"
+        or not all(ids)
+        or len(set(ids)) != len(ids)
+        or seen.intersection(ids)
+    ):
+        raise ValueError("模型工具调用 ID 或结束状态无效")
+    seen.update(ids)
+
+
+async def chat_with_tools(
+    provider: ToolProvider,
+    registry: ToolRegistry,
+    question: str,
+    *,
+    max_steps: int = 3,
+    max_calls_per_step: int = 8,
+    max_tokens: int = 1024,
+    stream: bool = False,
+) -> ChatResult:
+    if max_steps < 0 or max_calls_per_step < 1 or max_tokens < 1 or not question.strip():
+        raise ValueError("聊天步数、工具数、输出预算或输入无效")
+    messages: list[ToolMessage] = [Message("system", system_prompt("tool_chat")), Message("user", question)]
+    executions: list[ToolExecution] = []
+    seen: set[str] = set()
+    for _ in range(max_steps):
+        turn = await provider.turn(
+            messages, registry.definitions, choice="auto", max_tokens=max_tokens, stream=stream
+        )
+        if not turn.calls:
+            if turn.finish_reason == "tool_calls":
+                raise ValueError("模型响应缺少工具调用")
+            return ChatResult(answer=turn.text, tool_calls=executions, step_limit_reached=False)
+        _validate_calls(turn, seen)
+        messages.append(turn)
+        results = await asyncio.gather(
+            *(registry.run(call, allowed=index < max_calls_per_step) for index, call in enumerate(turn.calls))
+        )
+        for result, summary in results:
+            messages.append(result)
+            executions.append(summary)
+    # 工具额度耗尽后仅允许生成最终答复；拒绝执行兜底返回的新调用。
+    final = await provider.turn(
+        messages, registry.definitions, choice="none", max_tokens=max_tokens, stream=stream
+    )
+    if final.calls or final.finish_reason == "tool_calls":
+        raise ValueError("模型未遵守工具禁用要求")
+    return ChatResult(answer=final.text, tool_calls=executions, step_limit_reached=True)

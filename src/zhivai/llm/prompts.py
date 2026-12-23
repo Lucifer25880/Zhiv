@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 _DIRECTORY = Path(__file__).with_name("prompt_templates")
-PromptId = Literal["assistant", "diagnose", "cause_direct", "cause_structured"]
+PromptId = Literal["assistant", "diagnose", "cause_direct", "cause_structured", "tool_chat"]
 
 
 class Prompt(BaseModel):
@@ -62,7 +62,7 @@ class PromptRegistry:
 @lru_cache(maxsize=1)
 def get_registry() -> PromptRegistry:
     registry = PromptRegistry(_DIRECTORY)
-    for prompt_id in ("assistant", "diagnose", "cause_direct", "cause_structured"):
+    for prompt_id in ("assistant", "diagnose", "cause_direct", "cause_structured", "tool_chat"):
         registry.get(prompt_id).render()
     for prompt_id in ("diagnose_user", "cause_user"):
         registry.get(prompt_id).render(data="{}")

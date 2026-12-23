@@ -43,6 +43,12 @@ class DeviceService:
             await self.cache.set(device)
             return device
 
+    async def get_by_code(self, code: str) -> DeviceRead:
+        device = await self.repo.get_by_code(code)
+        if device is None:
+            raise DeviceNotFound()
+        return DeviceRead.model_validate(device)
+
     async def create(self, payload: DeviceCreate) -> DeviceRead:
         device = Device(
             code=payload.code, name=payload.name, workshop=payload.workshop, status=payload.status

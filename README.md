@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 2 / p2-10 向量检索**。新增向量索引接口、精确检索和召回基准。
+> 当前进度：**阶段 2 / p2-11 Function Calling**。新增只读运维问答 API 与工具调用循环。
 
 ---
 
@@ -360,8 +360,21 @@ uv run python scripts/bench_retrieval.py --size 20000 200000 --output evals/retr
 
 基准报告记录合成数据规模与耗时，仅反映当前机器和实验索引，真实文档的语义检索质量还需模型与知识库数据评测。
 
+## Function Calling 与运维问答
+
+`POST /api/v1/chat` 接收 `{"message":"ZH-A-000001 在线吗？"}`，使用与设备查询接口相同的读权限校验。配置支持 Function Calling 的 LLM 服务后，可从 Swagger UI 调用。
+
+| 工具 | 数据来源 |
+|---|---|
+| `get_device_status` | 数据库中的真实设备台账状态、名称、车间和更新时间 |
+| `search_knowledge` | 本地演示知识片段，经 Embedding 和向量检索返回原文及切片 ID |
+
+工具参数由 Pydantic 校验，工具执行失败或超时会返回结构化错误，按调用 ID 将结果回填给模型。每个工具使用独立数据库会话；每轮最多执行 8 次工具调用，最多 3 轮，耗尽后强制模型结束工具调用。API 响应包含最终答案、工具执行摘要及步数限制状态，日志记录工具名称、设备编号、执行结果和耗时。
+
+知识检索需要配置 Embedding 服务，当前演示知识库仅有三个说明性片段；真实文档入库在阶段 3 实现。设备台账不包含实时传感器数据。流式工具调用适配器可按 index 拼装交错碎片，本节 HTTP 问答接口返回完整 JSON。
+
 ## 下一节
 
-**阶段 2 / p2-11 Function Calling**。
+**阶段 2 / p2-12 Structured Output**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

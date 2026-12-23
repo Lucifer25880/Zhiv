@@ -16,6 +16,10 @@ class DeviceRepository:
             query = query.with_for_update()
         return (await self.session.scalars(query)).one_or_none()
 
+    async def get_by_code(self, code: str) -> Device | None:
+        query = select(Device).where(Device.code == code, Device.deleted_at.is_(None))
+        return (await self.session.scalars(query)).one_or_none()
+
     async def page(
         self, *, limit: int, cursor: int | None, q: str | None, workshop: str | None
     ) -> list[Device]:

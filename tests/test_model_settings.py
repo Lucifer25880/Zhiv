@@ -1,4 +1,3 @@
-import asyncio
 import json
 from pathlib import Path
 
@@ -6,8 +5,10 @@ import httpx
 from fastapi import FastAPI
 from openai import AsyncOpenAI
 from pydantic import SecretStr
+from sqlalchemy import select
 
-from zhivai.core.model_settings import BAILIAN_URL
+from zhivai.core.model_settings import BAILIAN_URL, CONFIG_COOKIE
+from zhivai.db.models import ModelConfiguration
 
 
 async def test_save_models_requires_explicit_key_without_exposing_it(
@@ -16,6 +17,7 @@ async def test_save_models_requires_explicit_key_without_exposing_it(
     path = tmp_path / ".env.model"
     initial = await client.get("/api/v1/model-settings")
     assert initial.json()["key_configured"] is False
+    assert initial.json()["chat_model"] is None
     missing = await client.put("/api/v1/model-settings", json={"chat_model": "qwen-plus"})
     assert missing.status_code == 422
     saved = await client.put(
@@ -57,7 +59,8 @@ async def test_save_models_requires_explicit_key_without_exposing_it(
     assert invalid.status_code == 422
     assert (await client.delete("/api/v1/model-settings")).status_code == 204
     assert not (await client.get("/api/v1/model-settings")).json()["key_configured"]
-    assert not app.state.model_sessions.entries
+    async with app.state.session_factory() as db:
+        assert (await db.scalars(select(ModelConfiguration))).all() == []
 
 
 async def test_model_settings_requires_write_token(
@@ -197,21 +200,24 @@ async def test_model_connection_check_is_explicit_and_does_not_save(
     assert not path.exists()
 
 
-async def test_model_session_expires_and_never_inherits_global_key(app, client, monkeypatch):
-    monkeypatch.setattr("zhivai.core.model_settings.SESSION_TTL", 0.01)
+async def test_model_configuration_persists_and_never_inherits_global_key(app, client):
     app.state.settings = app.state.settings.model_copy(
-        update={
-            "llm_api_key": SecretStr("global-key"),
-            "llm_base_url": BAILIAN_URL,
-        }
+        update={"llm_api_key": SecretStr("global-key"), "llm_base_url": BAILIAN_URL}
     )
     assert not (await client.get("/api/v1/model-settings")).json()["key_configured"]
-    assert (
-        await client.put("/api/v1/model-settings", json={"api_key": "session-key", "chat_model": "qwen-plus"})
-    ).status_code == 200
-    await asyncio.sleep(0.05)
-    assert not (await client.get("/api/v1/model-settings")).json()["key_configured"]
-    assert not app.state.model_sessions.entries
-    assert (
-        await client.post("/api/v1/model-settings/models", json={"use_saved_key": True})
-    ).status_code == 400
+    saved = await client.put(
+        "/api/v1/model-settings", json={"api_key": "session-key", "chat_model": "qwen-plus"}
+    )
+    assert saved.status_code == 200
+    assert "Max-Age=" in saved.headers["set-cookie"]
+    async with app.state.session_factory() as db:
+        record = (await db.scalars(select(ModelConfiguration))).one()
+        assert record.api_key == "session-key"
+        assert record.chat_model == "qwen-plus"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+        cookies={CONFIG_COOKIE: client.cookies[CONFIG_COOKIE]},
+    ) as reopened:
+        data = (await reopened.get("/api/v1/model-settings")).json()
+        assert data["key_configured"] and data["chat_model"] == "qwen-plus"

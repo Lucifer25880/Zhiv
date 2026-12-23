@@ -8,10 +8,10 @@ from zhivai.api.deps import require_read, require_write
 from zhivai.core.exceptions import ServiceUnavailable, ZhivError
 from zhivai.core.model_settings import (
     BAILIAN_URL,
+    ModelConfigurations,
     ModelCredential,
     ModelSettingsInput,
     ModelSettingsView,
-    model_sessions,
 )
 
 router = APIRouter(prefix="/model-settings", tags=["model settings"])
@@ -44,7 +44,7 @@ class ModelCatalog(BaseModel):
 @router.post("/models", dependencies=[Depends(require_write)])
 async def list_models(payload: ModelCredential, request: Request) -> ModelCatalog:
     try:
-        key = payload.resolve(model_sessions(request).get(request))
+        key = payload.resolve(await ModelConfigurations(request).get())
     except ValueError as exc:
         raise ModelKeyRequired() from exc
     try:
@@ -59,7 +59,7 @@ async def list_models(payload: ModelCredential, request: Request) -> ModelCatalo
 
 @router.get("", dependencies=[Depends(require_read)])
 async def get_model_settings(request: Request) -> ModelSettingsView:
-    return ModelSettingsView.from_settings(model_sessions(request).get(request))
+    return ModelSettingsView.from_settings(await ModelConfigurations(request).get())
 
 
 @router.put("", dependencies=[Depends(require_write)])
@@ -67,16 +67,16 @@ async def save_model_settings(
     payload: ModelSettingsInput, request: Request, response: Response
 ) -> ModelSettingsView:
     try:
-        updated = payload.apply(model_sessions(request).get(request))
+        updated = payload.apply(await ModelConfigurations(request).get())
     except ValueError as exc:
         raise ModelKeyRequired() from exc
-    model_sessions(request).save(request, response, updated)
+    await ModelConfigurations(request).save(response, updated)
     return ModelSettingsView.from_settings(updated)
 
 
 @router.delete("", status_code=204, dependencies=[Depends(require_write)])
 async def clear_model_settings(request: Request, response: Response) -> None:
-    model_sessions(request).clear(request, response)
+    await ModelConfigurations(request).clear(response)
 
 
 def _failure(model: str, exc: APIError) -> CheckResult:
@@ -87,7 +87,7 @@ def _failure(model: str, exc: APIError) -> CheckResult:
 @router.post("/test", dependencies=[Depends(require_write)])
 async def test_model_settings(payload: ModelSettingsInput, request: Request) -> ConnectionTest:
     try:
-        settings = payload.apply(model_sessions(request).get(request))
+        settings = payload.apply(await ModelConfigurations(request).get())
     except ValueError as exc:
         raise ModelKeyRequired() from exc
     assert (

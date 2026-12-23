@@ -102,3 +102,11 @@ class ChatTurnRecord(TimestampMixin, Base):
     error: Mapped[str | None] = mapped_column(Text)
     source: Mapped[str] = mapped_column(String(24), default="server")
     conversation: Mapped[ChatConversation] = relationship(back_populates="turns", lazy="raise")
+
+
+class ModelConfiguration(Base):
+    __tablename__ = "model_configuration"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    api_key: Mapped[str] = mapped_column(String(512))
+    chat_model: Mapped[str] = mapped_column(String(160))

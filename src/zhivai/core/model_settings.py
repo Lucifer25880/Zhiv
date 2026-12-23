@@ -1,14 +1,15 @@
-"""百炼模型配置及会话内存存储。"""
+"""百炼模型配置及用户配置持久化。"""
 
-from asyncio import TimerHandle, get_running_loop
 from hashlib import sha256
 from secrets import token_urlsafe
 from typing import Annotated, Literal, Self
 
 from fastapi import Request, Response
 from pydantic import BaseModel, ConfigDict, SecretStr, StringConstraints, field_validator, model_validator
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from zhivai.core.settings import Settings
+from zhivai.db.models import ModelConfiguration
 
 BAILIAN_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 ChatModel = Annotated[
@@ -82,78 +83,74 @@ class ModelSettingsInput(ModelCredential):
 
 
 class ModelSettingsView(BaseModel):
-    chat_model: ChatModel
+    chat_model: ChatModel | None = None
     embedding_model: EmbeddingModel = "text-embedding-v4"
     key_configured: bool
     base_url: str = BAILIAN_URL
-    chat_models: tuple[ChatModel, ...] = ("qwen-plus", "qwen-flash")
+    chat_models: tuple[ChatModel, ...] = ()
     embedding_dimensions: int = 1024
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
         configured = settings.llm_base_url == BAILIAN_URL and bool(settings.llm_api_key)
         return cls(
-            chat_model=settings.llm_model if configured and settings.llm_model else "qwen-plus",
+            chat_model=settings.llm_model if configured else None,
             key_configured=configured,
         )
 
 
-SESSION_COOKIE = "zhivai_model_session"
-SESSION_TTL = 8 * 60 * 60
+CONFIG_COOKIE = "zhivai_model_profile"
 
 
-class ModelSessions:
-    def __init__(self) -> None:
-        self.entries: dict[str, tuple[str, Settings, TimerHandle]] = {}
+class ModelConfigurations:
+    def __init__(self, request: Request) -> None:
+        self.request = request
+        self.factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
 
-    def get(self, request: Request) -> Settings:
-        session_id = request.cookies.get(SESSION_COOKIE, "")
-        entry = self.entries.get(session_id)
-        if entry and entry[0] == self._owner(request):
-            return entry[1]
-        base: Settings = request.app.state.settings
-        return base.model_copy(update={"llm_api_key": None, "embedding_api_key": None})
+    def _id(self, profile: str) -> str:
+        scheme, _, value = self.request.headers.get("authorization", "").partition(" ")
+        token = value if scheme.lower() == "bearer" else self.request.cookies.get("zhivai_token", "")
+        return sha256(f"{profile}:{token}".encode()).hexdigest()
 
-    def save(self, request: Request, response: Response, settings: Settings) -> None:
-        previous_id = request.cookies.get(SESSION_COOKIE, "")
-        previous = self.entries.get(previous_id)
-        if previous and previous[0] == self._owner(request):
-            self.discard(previous_id)
-        session_id = token_urlsafe(32)
-        timer = get_running_loop().call_later(SESSION_TTL, self.discard, session_id)
-        self.entries[session_id] = (self._owner(request), settings, timer)
+    async def get(self) -> Settings:
+        base: Settings = self.request.app.state.settings
+        base = base.model_copy(update={"llm_api_key": None, "embedding_api_key": None})
+        profile = self.request.cookies.get(CONFIG_COOKIE)
+        if not profile:
+            return base
+        async with self.factory() as session:
+            row = await session.get(ModelConfiguration, self._id(profile))
+            if row is None:
+                return base
+            return ModelSettingsInput(api_key=SecretStr(row.api_key), chat_model=row.chat_model).apply(base)
+
+    async def save(self, response: Response, settings: Settings) -> None:
+        assert settings.llm_api_key is not None and settings.llm_model is not None
+        profile = self.request.cookies.get(CONFIG_COOKIE) or token_urlsafe(32)
+        async with self.factory() as session:
+            row = await session.get(ModelConfiguration, self._id(profile))
+            if row is None:
+                row = ModelConfiguration(id=self._id(profile))
+                session.add(row)
+            row.api_key = settings.llm_api_key.get_secret_value()
+            row.chat_model = settings.llm_model
+            await session.commit()
         response.set_cookie(
-            SESSION_COOKIE,
-            session_id,
+            CONFIG_COOKIE,
+            profile,
+            max_age=365 * 24 * 60 * 60,
             httponly=True,
             samesite="strict",
-            secure=settings.is_prod or request.url.scheme == "https",
+            secure=settings.is_prod or self.request.url.scheme == "https",
             path="/api/v1",
         )
 
-    def discard(self, session_id: str) -> None:
-        entry = self.entries.pop(session_id, None)
-        if entry:
-            entry[2].cancel()
-
-    def clear(self, request: Request, response: Response) -> None:
-        session_id = request.cookies.get(SESSION_COOKIE, "")
-        entry = self.entries.get(session_id)
-        if entry and entry[0] == self._owner(request):
-            self.discard(session_id)
-        response.delete_cookie(SESSION_COOKIE, path="/api/v1")
-
-    def close(self) -> None:
-        for session_id in list(self.entries):
-            self.discard(session_id)
-
-    @staticmethod
-    def _owner(request: Request) -> str:
-        scheme, _, value = request.headers.get("authorization", "").partition(" ")
-        token = value if scheme.lower() == "bearer" else request.cookies.get("zhivai_token", "")
-        return sha256(token.encode()).hexdigest()
-
-
-def model_sessions(request: Request) -> ModelSessions:
-    sessions: ModelSessions = request.app.state.model_sessions
-    return sessions
+    async def clear(self, response: Response) -> None:
+        profile = self.request.cookies.get(CONFIG_COOKIE)
+        if profile:
+            async with self.factory() as session:
+                row = await session.get(ModelConfiguration, self._id(profile))
+                if row is not None:
+                    await session.delete(row)
+                    await session.commit()
+        response.delete_cookie(CONFIG_COOKIE, path="/api/v1")

@@ -10,7 +10,7 @@ const api = createApi(() => session.token)
 const settings = ref<ModelSettings | null>(null)
 const keyDraft = ref('')
 const replacing = ref(false)
-const chatModel = ref<ChatModel>('qwen-plus')
+const chatModel = ref<ChatModel>('')
 const catalog = ref<string[]>([])
 const catalogSearch = ref('')
 const catalogLoading = ref(false)
@@ -89,7 +89,7 @@ async function load() {
     const data = await api.modelSettings(controller.signal)
     if (controller.signal.aborted) return
     settings.value = data
-    chatModel.value = data.chat_model
+    chatModel.value = data.chat_model || ''
     keyDraft.value = ''
     replacing.value = !data.key_configured
     connection.value = null
@@ -113,7 +113,7 @@ async function save() {
     settings.value = await api.saveModelSettings(payload())
     keyDraft.value = ''
     replacing.value = false
-    notice.value = '当前会话配置已保存，8 小时后失效。'
+    notice.value = '模型配置已保存。'
   } catch (value) { error.value = messageOf(value) }
   finally { busy.value = null }
 }
@@ -124,7 +124,7 @@ async function clearSettings() {
   try {
     await api.clearModelSettings()
     await load()
-    notice.value = '当前会话的密钥已清除。'
+    notice.value = '密钥已清除。'
   } catch (value) { error.value = messageOf(value) }
   finally { busy.value = null }
 }
@@ -166,20 +166,19 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
               <button v-if="settings?.key_configured" type="button" class="button button-secondary" :disabled="Boolean(busy)" @click="replacing = !replacing; keyDraft = ''; clearCatalog(); if (!replacing) fetchModels()">{{ useSaved ? '更换密钥' : '取消更换' }}</button>
             </div>
           </label>
-          <small>密钥仅在当前会话内存中保存，8 小时后失效。</small>
           <label class="field">
             <span>服务地址</span>
             <input :value="settings?.base_url || 'https://dashscope.aliyuncs.com/compatible-mode/v1'" readonly class="model-readonly"/>
           </label>
           <div class="field">
             <div class="model-list-heading"><label for="model-id">对话模型</label><button type="button" class="button button-secondary" :disabled="!hasCredential || Boolean(busy) || catalogLoading" @click="fetchModels"><LoaderCircle v-if="catalogLoading" class="spin" :size="15"/><RefreshCw v-else :size="15"/>获取模型列表</button></div>
-            <button id="model-id" type="button" class="model-picker-trigger" :disabled="Boolean(busy)" @click="openModelDialog"><span>{{ chatModel }}</span><ChevronDown :size="18"/></button>
-            <small v-if="!catalog.length && !catalogLoading">可手动输入模型 ID，或获取当前百炼模型目录。</small>
+            <button id="model-id" type="button" class="model-picker-trigger" :disabled="Boolean(busy) || !hasCredential" @click="openModelDialog"><span>{{ chatModel }}</span><ChevronDown :size="18"/></button>
+            <small v-if="hasCredential && !catalog.length && !catalogLoading">可手动输入模型 ID，或获取当前百炼模型目录。</small>
             <small v-if="catalogError" class="result-bad">{{ catalogError }}</small>
           </div>
           <label class="field">
             <span>向量模型</span>
-            <input value="text-embedding-v4" readonly class="model-readonly"/>
+            <input :value="hasCredential ? 'text-embedding-v4' : ''" readonly class="model-readonly"/>
           </label>
           <div v-if="error" class="model-feedback model-error" role="alert"><CircleAlert :size="18"/>{{ error }}</div>
           <div v-if="notice" class="model-feedback model-success" role="status"><CheckCircle2 :size="18"/>{{ notice }} <a href="#chat">前往运维问答</a></div>

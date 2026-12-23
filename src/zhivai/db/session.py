@@ -9,6 +9,7 @@ def make_engine(database_url: str) -> AsyncEngine:
     if url.get_backend_name() == "mysql":
         return create_async_engine(
             url,
+            hide_parameters=True,
             pool_pre_ping=True,
             pool_recycle=1800,
             pool_size=10,
@@ -16,4 +17,4 @@ def make_engine(database_url: str) -> AsyncEngine:
             pool_timeout=3,
             connect_args={"connect_timeout": 2},
         )
-    return create_async_engine(url, pool_pre_ping=True)
+    return create_async_engine(url, pool_pre_ping=True, hide_parameters=True)

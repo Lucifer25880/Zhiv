@@ -35,7 +35,7 @@ export interface Health {
 
 export type ChatModel = string
 export interface ModelSettings {
-  chat_model: ChatModel
+  chat_model: ChatModel | null
   embedding_model: 'text-embedding-v4'
   key_configured: boolean
   base_url: string

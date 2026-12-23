@@ -37,6 +37,8 @@ services:
   api:
     image: zhivai-api:local
     environment: *app_environment
+    volumes:
+      - model_config:/app/model-config
     ports:
       - "127.0.0.1:${ZHIV_PORT:-8000}:8000"
     depends_on:
@@ -52,3 +54,4 @@ services:
 
 volumes:
   mysql_data:
+  model_config:

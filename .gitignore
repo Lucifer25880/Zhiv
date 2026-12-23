@@ -19,6 +19,7 @@ zhivai-dev.db
 .env
 .env.*
 !.env.example
+model-config/
 
 # ===== 编辑器 / 系统 =====
 .vscode/

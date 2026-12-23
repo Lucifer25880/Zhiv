@@ -32,6 +32,33 @@ export interface Health {
   checks: { name: string; status: 'ok' | 'unavailable' | 'not_configured'; detail?: string | null }[]
 }
 
+export type ChatModel = 'qwen-plus' | 'qwen-flash'
+export interface ModelSettings {
+  chat_model: ChatModel
+  embedding_model: 'text-embedding-v4'
+  key_configured: boolean
+  base_url: string
+  chat_models: ChatModel[]
+  embedding_dimensions: number
+}
+export interface ModelSettingsInput {
+  api_key?: string
+  chat_model: ChatModel
+  embedding_model: 'text-embedding-v4'
+}
+export interface ModelCheck {
+  ok: boolean
+  model: string
+  tokens: number | null
+  dimensions: number | null
+  http_status: number | null
+  error: string | null
+}
+export interface ModelConnectionTest {
+  chat: ModelCheck
+  embedding: ModelCheck
+}
+
 export const statusNames: Record<DeviceStatus, string> = {
   online: '在线',
   offline: '离线',

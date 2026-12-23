@@ -2,10 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   Activity, ArrowUpRight, BookOpen, CheckCircle2, ChevronLeft, ChevronRight,
-  CircleAlert, Database, HardDrive, KeyRound, Layers3, LoaderCircle, Plus, RefreshCw, Search, Trash2, X,
+  CircleAlert, Cpu, Database, HardDrive, KeyRound, Layers3, LoaderCircle, Plus, RefreshCw, Search, Trash2, X,
 } from '@lucide/vue'
 import { ApiError, createApi } from './api'
 import DeviceDialog from './DeviceDialog.vue'
+import ModelSettings from './ModelSettings.vue'
 import { useSession } from './session'
 import { statusNames } from './types'
 import type { Device, DeviceInput, DevicePage, Health } from './types'
@@ -29,6 +30,7 @@ const busy = ref(false)
 const dialogError = ref('')
 const tokenDialog = ref<HTMLDialogElement | null>(null)
 const tokenDraft = ref('')
+const modelPage = ref(window.location.hash === '#models')
 let listController: AbortController | undefined
 let healthController: AbortController | undefined
 let detailController: AbortController | undefined
@@ -182,8 +184,10 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value))
 }
 
-onMounted(() => { void load(); void refreshHealth() })
+function syncPage() { modelPage.value = window.location.hash === '#models' }
+onMounted(() => { void load(); void refreshHealth(); window.addEventListener('hashchange', syncPage) })
 onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', syncPage)
   listController?.abort(); healthController?.abort(); detailController?.abort(); clearTimeout(toastTimer)
 })
 </script>
@@ -194,7 +198,8 @@ onBeforeUnmount(() => {
       <a class="brand" href="/" aria-label="ZhivAI 智维主页"><div class="brand-symbol"><Activity :size="27" :stroke-width="2.5" /></div><div><strong>Zhiv<span>AI</span></strong><small>智维运维平台</small></div></a>
       <div class="navigation">
         <span class="nav-heading">运维工作台</span>
-        <a href="/" class="nav-item active" aria-current="page"><HardDrive :size="18" />设备管理</a>
+        <a href="#devices" class="nav-item" :class="{ active: !modelPage }" :aria-current="!modelPage ? 'page' : undefined"><HardDrive :size="18" />设备管理</a>
+        <a href="#models" class="nav-item" :class="{ active: modelPage }" :aria-current="modelPage ? 'page' : undefined"><Cpu :size="18" />模型配置</a>
         <a href="/docs" target="_blank" rel="noopener" class="nav-item"><BookOpen :size="18" />API 文档 <ArrowUpRight class="nav-arrow" :size="14" /></a>
       </div>
       <div class="sidebar-bottom">
@@ -206,8 +211,10 @@ onBeforeUnmount(() => {
     </aside>
 
     <main class="workspace">
-      <header class="topbar"><div class="breadcrumb"><Layers3 :size="18" /><span>运维工作台</span><span class="crumb-divider">/</span><strong>设备管理</strong></div><button class="button access-button" @click="openToken"><KeyRound :size="15" />{{ session.token ? '令牌已设置' : '访问设置' }}</button></header>
+      <header class="topbar"><div class="breadcrumb"><Layers3 :size="18" /><span>运维工作台</span><span class="crumb-divider">/</span><strong>{{ modelPage ? '模型配置' : '设备管理' }}</strong></div><button class="button access-button" @click="openToken"><KeyRound :size="15" />{{ session.token ? '令牌已设置' : '访问设置' }}</button></header>
       <div class="main-content">
+        <ModelSettings v-if="modelPage" />
+        <template v-else>
         <section class="page-heading"><div><h1>设备台账</h1><p>管理现场设备、所属车间与运行状态</p></div><button class="button button-primary add-button" @click="openCreate"><Plus :size="18" />新增设备</button></section>
 
         <section v-if="!listError" class="summary" aria-label="当前页设备状态">
@@ -244,6 +251,7 @@ onBeforeUnmount(() => {
           </div>
           <footer class="table-footer"><span>本页 {{ loading ? '—' : items.length }} 条记录</span><div class="pagination"><label>每页 <select v-model.number="limit" :disabled="loading" @change="load([null])"><option :value="10">10 条</option><option :value="20">20 条</option><option :value="50">50 条</option></select></label><button class="icon-button page-button" aria-label="上一页" :disabled="loading || pageNumber === 1" @click="previousPage"><ChevronLeft :size="19" /></button><span class="page-current">{{ pageNumber }}</span><button class="icon-button page-button" aria-label="下一页" :disabled="loading || !page.has_more" @click="nextPage"><ChevronRight :size="19" /></button></div></footer>
         </section>
+        </template>
       </div>
     </main>
 

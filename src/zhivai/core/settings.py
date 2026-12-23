@@ -8,17 +8,20 @@
 
 from decimal import Decimal
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+MODEL_SETTINGS_FILE = Path("model-config/.env.model")
 
 
 class Settings(BaseSettings):
     """应用配置。字段名即环境变量名（大小写不敏感）。"""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", MODEL_SETTINGS_FILE),
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,

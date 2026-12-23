@@ -1,6 +1,7 @@
 .git
 .venv
 .env*
+model-config/
 .mypy_cache
 .pytest_cache
 .ruff_cache

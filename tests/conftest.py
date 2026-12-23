@@ -20,11 +20,16 @@ os.environ.setdefault("ENV", "test")
 @pytest.fixture(scope="session", autouse=True)
 def _isolate_env() -> Iterator[None]:
     """确保测试进程不会意外读到真实 .env。"""
-    from zhivai.core.settings import get_settings
+    from zhivai.core.settings import Settings, get_settings
 
+    previous_env_file = Settings.model_config.get("env_file")
+    Settings.model_config["env_file"] = None
     get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
+    try:
+        yield
+    finally:
+        Settings.model_config["env_file"] = previous_env_file
+        get_settings.cache_clear()
 
 
 @pytest.fixture

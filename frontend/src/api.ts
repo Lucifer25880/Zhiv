@@ -1,4 +1,4 @@
-import type { Device, DeviceInput, DevicePage, DeviceQuery, Health } from './types'
+import type { Device, DeviceInput, DevicePage, DeviceQuery, Health, ModelConnectionTest, ModelSettings, ModelSettingsInput } from './types'
 
 interface ErrorBody {
   code?: string
@@ -45,6 +45,13 @@ export function createApi(token: () => string) {
       return request<Device>(`/devices/${id}`, { method: 'PATCH', body: JSON.stringify(payload) })
     },
     remove(id: number) { return request<void>(`/devices/${id}`, { method: 'DELETE' }) },
+    modelSettings(signal?: AbortSignal) { return request<ModelSettings>('/model-settings', { signal }) },
+    saveModelSettings(payload: ModelSettingsInput) {
+      return request<ModelSettings>('/model-settings', { method: 'PUT', body: JSON.stringify(payload) })
+    },
+    testModelSettings(payload: ModelSettingsInput) {
+      return request<ModelConnectionTest>('/model-settings/test', { method: 'POST', body: JSON.stringify(payload) })
+    },
     async health(signal?: AbortSignal): Promise<Health> {
       // 503 的响应也包含真实依赖状态。
       const response = await fetch('/api/v1/health/ready', { signal })

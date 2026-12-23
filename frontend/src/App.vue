@@ -208,13 +208,13 @@ onBeforeUnmount(() => {
       <div class="sidebar-bottom">
         <div class="service-panel">
           <div class="service-heading"><span :class="['health-dot', healthClass]"></span><strong>{{ healthLabel }}</strong><button class="sidebar-icon" title="刷新服务状态" aria-label="刷新服务状态" @click="refreshHealth"><RefreshCw :size="15" :class="{ spin: healthLoading }" /></button></div>
-          <div v-for="check in ready?.checks || []" :key="check.name" class="service-check"><span>{{ check.name }}</span><span>{{ check.status === 'ok' ? '正常' : check.status === 'not_configured' ? '未配置' : '不可用' }}</span></div>
+          <div v-for="check in ready?.checks || []" :key="check.name" class="service-check" :title="check.name === 'redis' ? 'Redis 提供设备缓存和接口限流，本地演示可不启用。' : '业务数据持久化存储'"><span>{{ check.name }}</span><span>{{ check.status === 'ok' ? '正常' : check.status === 'not_configured' ? '未配置' : '不可用' }}</span></div>
         </div>
       </div>
     </aside>
 
     <main class="workspace">
-      <header class="topbar"><div class="breadcrumb"><Layers3 :size="18" /><span>运维工作台</span><span class="crumb-divider">/</span><strong>{{ modelPage ? '模型配置' : chatPage ? '运维问答' : '设备管理' }}</strong></div><button class="button access-button" @click="openToken"><KeyRound :size="15" />{{ session.token ? '令牌已设置' : '访问设置' }}</button></header>
+      <header class="topbar"><div class="breadcrumb"><Layers3 :size="18" /><span>运维工作台</span><span class="crumb-divider">/</span><strong>{{ modelPage ? '模型配置' : chatPage ? '运维问答' : '设备管理' }}</strong></div><button class="button access-button" title="配置访问 ZhivAI 后端的读写权限令牌" @click="openToken"><KeyRound :size="15" />{{ session.token ? '令牌已设置' : '访问设置' }}</button></header>
       <div class="main-content">
         <ModelSettings v-if="modelPage" />
         <ChatPage v-else-if="chatPage" />
@@ -260,7 +260,7 @@ onBeforeUnmount(() => {
     </main>
 
     <DeviceDialog :mode="mode" :device="selected" :busy="busy" :error="dialogError" @close="closeDialog" @save="save" @remove="remove" @edit="mode = 'edit'" />
-    <dialog ref="tokenDialog" class="dialog" aria-labelledby="token-title"><div class="dialog-body"><header class="dialog-header"><h2 id="token-title">访问设置</h2><button class="icon-button" aria-label="关闭访问设置" @click="tokenDialog?.close()"><X :size="20" /></button></header><form @submit.prevent="saveToken"><label class="field"><span>API 访问令牌</span><input v-model="tokenDraft" type="password" autocomplete="off" placeholder="输入服务端配置的读或写令牌"/><small>令牌仅在本次页面会话中使用。本地未启用鉴权时可留空。</small></label><footer class="dialog-footer"><button class="button button-secondary" type="button" @click="tokenDialog?.close()">取消</button><button class="button button-primary" type="submit">保存设置</button></footer></form></div></dialog>
+    <dialog ref="tokenDialog" class="dialog" aria-labelledby="token-title"><div class="dialog-body"><header class="dialog-header"><h2 id="token-title">访问设置</h2><button class="icon-button" aria-label="关闭访问设置" @click="tokenDialog?.close()"><X :size="20" /></button></header><form @submit.prevent="saveToken"><label class="field"><span>ZhivAI API 访问令牌</span><input v-model="tokenDraft" type="password" autocomplete="off" placeholder="输入服务端配置的读或写令牌"/><small>控制设备查询、编辑及模型设置等系统权限。令牌与百炼 API Key 分开配置，本地未启用鉴权时可留空。</small></label><footer class="dialog-footer"><button class="button button-secondary" type="button" @click="tokenDialog?.close()">取消</button><button class="button button-primary" type="submit">保存设置</button></footer></form></div></dialog>
     <div v-if="toast" class="toast" role="status"><CheckCircle2 :size="19" /><span>{{ toast }}</span><button class="icon-button" aria-label="关闭提示" @click="toast = ''"><X :size="16" /></button></div>
   </div>
 </template>

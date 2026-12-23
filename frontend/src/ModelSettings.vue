@@ -28,8 +28,8 @@ const hasCredential = computed(() => useSaved.value || Boolean(keyDraft.value.tr
 const canSubmit = computed(() => Boolean(settings.value && hasCredential.value && chatModel.value.trim()) && !busy.value && !loading.value)
 const filteredModels = computed(() => {
   const query = catalogSearch.value.trim().toLowerCase()
-  const matching = catalog.value.filter(model => model.toLowerCase().includes(query))
-  return [...new Set([chatModel.value, ...matching])]
+  const matching = catalog.value.filter(model => model === chatModel.value || model.toLowerCase().includes(query))
+  return catalog.value.includes(chatModel.value) ? matching : [...matching, chatModel.value]
 })
 
 function credential(): ModelCredential {
@@ -149,9 +149,9 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
           </label>
           <div class="field">
             <div class="model-list-heading"><label for="model-id">对话模型</label><button type="button" class="button button-secondary" :disabled="!hasCredential || Boolean(busy) || catalogLoading" @click="fetchModels"><LoaderCircle v-if="catalogLoading" class="spin" :size="15"/><RefreshCw v-else :size="15"/>获取模型列表</button></div>
-            <label v-if="catalog.length" class="search-field model-search"><Search :size="16"/><input v-model="catalogSearch" type="search" placeholder="搜索模型 ID" aria-label="搜索模型 ID"/></label>
-            <select v-if="catalog.length" id="model-id" v-model="chatModel" :disabled="Boolean(busy)">
-              <option v-for="model in filteredModels" :key="model" :value="model">{{ model }}</option>
+            <label v-if="catalog.length" class="search-field model-search"><Search :size="16"/><input v-model="catalogSearch" type="search" placeholder="按模型 ID 筛选，如 qwen、deepseek" aria-label="搜索模型 ID"/></label>
+            <select v-if="catalog.length" id="model-id" class="model-select" v-model="chatModel" :disabled="Boolean(busy)">
+              <option v-for="model in filteredModels" :key="model" :value="model" :class="{ 'model-selected-option': model === chatModel }">{{ model }}</option>
             </select>
             <input v-else id="model-id" v-model="chatModel" :disabled="Boolean(busy)" maxlength="160" placeholder="输入模型 ID"/>
             <small v-if="catalog.length">百炼已返回 {{ catalog.length }} 个模型。目录包含不同用途的模型，请测试所选模型是否支持工具调用。</small>

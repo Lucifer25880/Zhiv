@@ -19,6 +19,7 @@ from zhivai.api.errors import RequestContextMiddleware, install_error_handlers
 from zhivai.api.v1.router import api_router
 from zhivai.core.settings import Settings, get_settings
 from zhivai.db.session import make_engine
+from zhivai.llm.prompts import get_registry
 from zhivai.services.device_cache import DeviceCache
 
 
@@ -51,6 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # 提前触发一次配置解析：缺必填项时在建 app 阶段就崩，
     # 而不是等到第一个请求进来才 500。
     settings = settings or get_settings()
+    get_registry()
     app = FastAPI(
         title="ZhivAI 智维 Agent API",
         description="企业级智能运维 Agent 平台后端",

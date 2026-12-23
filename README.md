@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 2 / p2-07 Prompt 进阶**。新增按告警等级分配采样次数的根因诊断。
+> 当前进度：**阶段 2 / p2-08 Prompt 工程化**。新增提示词注册表、版本分流与回归评测。
 
 ---
 
@@ -320,8 +320,21 @@ uv run python -m zhivai.llm.probe '振动持续上升' --diagnose --device-model
 
 根因限制为五类或 unknown。同义标签归一后投票，严格超过计划票数的一半才接受；无效 JSON、异常截断和未知根因均不计入有效根因票。结果与日志包含 votes、share、cause，share 按计划票数计算，单次置信度仅作为辅助。各票保留调用指标，方便比较准确率、Token 与成本。系统提示要求将现场资料中的指令视为不可信数据。
 
+## 提示词版本与回归评测
+
+`src/zhivai/llm/prompt_templates/` 以 JSON 管理模板、必需变量、版本和变更记录。应用启动时校验注册表。默认固定使用 v1；分步诊断候选 v2 要求证据能区分候选根因，并在资料矛盾时返回 unknown。诊断日志可按 `prompt_ref`、`content_hash`、`parse_ok` 聚合，调用结果包含渲染哈希。
+
+已配置模型服务并设置 PYTHONPATH 后，从仓库根目录运行：
+
+```powershell
+uv run python -m zhivai.llm.prompt_eval
+uv run python -m zhivai.llm.probe '振动持续上升' --diagnose --device-model 'P-101' --rated-rpm 1500 --severity P2 --subject 'operator-01' --rollout 5
+```
+
+评测采用同一模型、采样参数及 20 条合成标注用例，报告准确率、格式合法率和平均输出 Token。用例包含常见根因、模拟失败案例、边界和注入样本。CI 用模拟响应验证评测指标计算，不产生真实模型调用费用。候选版本默认灰度 0%；真实模型评测通过并观察后再提高百分比，回滚时设为 0，亦可用 `--prompt-version 1` 指定基线。
+
 ## 下一节
 
-**阶段 2 / p2-08 Prompt 工程化**。
+**阶段 2 / p2-09 Embedding**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

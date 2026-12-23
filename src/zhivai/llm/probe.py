@@ -6,6 +6,7 @@ import json
 import logging
 from collections.abc import Sequence
 from contextlib import aclosing
+from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
 
@@ -16,7 +17,7 @@ from zhivai.llm.context import ContextBuilder, Evidence
 from zhivai.llm.contracts import Usage
 from zhivai.llm.diagnosis_policy import POLICY, CauseBallot, Severity, parse_ballot, vote
 from zhivai.llm.openai_provider import OpenAIProvider
-from zhivai.llm.prompts import Diagnosis, PromptId, render_diagnose, system_prompt
+from zhivai.llm.prompts import Diagnosis, PromptId, get_registry, pick_prompt_version, render_diagnose
 from zhivai.llm.sampling import PROFILES, get_profile
 
 logger = logging.getLogger(__name__)
@@ -33,10 +34,12 @@ async def probe(
     sampling_profile: str = "chat",
     seed: int | None = None,
     prompt_id: PromptId = "assistant",
+    prompt_version: int = 1,
 ) -> dict[str, object]:
     if not settings.llm_base_url or not settings.llm_model or not settings.llm_api_key:
         raise ValueError("请配置 LLM_BASE_URL、LLM_MODEL 和 LLM_API_KEY")
     sampling = get_profile(sampling_profile)
+    prompt = get_registry().get(prompt_id, prompt_version)
     logger.info(
         "model=%s sampling_profile=%s seed=%s max_tokens=%d",
         settings.llm_model,
@@ -45,7 +48,7 @@ async def probe(
         max_tokens,
     )
     context = ContextBuilder(settings.llm_model, settings.llm_context_window).build(
-        system=system_prompt(prompt_id),
+        system=prompt.render(),
         question=question,
         output=max_tokens,
         evidence=evidence,
@@ -64,6 +67,10 @@ async def probe(
         context.prefix_key,
     )
     messages = context.messages
+    render_hash = sha256(
+        json.dumps([(message.role, message.content) for message in messages]).encode()
+    ).hexdigest()
+    logger.info("prompt_ref=%s content_hash=%s render_hash=%s", prompt.ref, prompt.content_hash, render_hash)
     first_ms: float | None = None
     usage: Usage | None = None
     finish_reason: str | None = None
@@ -121,6 +128,9 @@ async def probe(
         "seed": seed,
         "max_tokens": max_tokens,
         "prompt_id": prompt_id,
+        "prompt_ref": prompt.ref,
+        "content_hash": prompt.content_hash,
+        "render_hash": render_hash,
     }
 
 
@@ -159,10 +169,20 @@ async def diagnose(
                 raise ValueError("诊断输出必须为文本")
             diagnosis = Diagnosis.model_validate_json(text)
         except ValueError:
-            logger.warning("prompt_id=diagnose attempt=%d validation=failed", attempt)
+            logger.warning(
+                "prompt_ref=%s content_hash=%s parse_ok=false attempt=%d",
+                result.get("prompt_ref"),
+                result.get("content_hash"),
+                attempt,
+            )
             question += "\n请严格按指定 JSON 格式返回完整对象。"
             continue
-        logger.info("prompt_id=diagnose attempt=%d validation=ok", attempt)
+        logger.info(
+            "prompt_ref=%s content_hash=%s parse_ok=true attempt=%d",
+            result.get("prompt_ref"),
+            result.get("content_hash"),
+            attempt,
+        )
         return {"diagnosis": diagnosis.model_dump(), "attempts": attempts}
     raise ValueError("诊断输出连续两次未通过 JSON 校验")
 
@@ -179,6 +199,7 @@ async def diagnose_cause(
     deep_read: bool = False,
     stream: bool = False,
     seed: int | None = None,
+    prompt_version: int = 1,
 ) -> dict[str, object]:
     policy = POLICY[severity]
     question = render_diagnose(model=model, rpm=rpm, alarm_text=alarm_text, root_cause=True)
@@ -195,6 +216,7 @@ async def diagnose_cause(
             sampling_profile=policy.profile,
             seed=seed + index if seed is not None else None,
             prompt_id=policy.prompt_id,
+            prompt_version=prompt_version,
         )
         metadata = {key: value for key, value in result.items() if key != "text"}
         attempts.append(metadata)
@@ -209,6 +231,12 @@ async def diagnose_cause(
             metadata["validation"] = "failed"
         else:
             metadata["validation"] = "ok"
+        logger.info(
+            "prompt_ref=%s content_hash=%s parse_ok=%s",
+            result.get("prompt_ref"),
+            result.get("content_hash"),
+            metadata["validation"] == "ok",
+        )
     cause, share = vote([ballot.cause for ballot in ballots], policy.votes)
     winners = [ballot for ballot in ballots if ballot.cause == cause]
     confidence = round(sum(ballot.confidence for ballot in winners) / len(winners), 2) if winners else None
@@ -239,11 +267,24 @@ def main() -> None:
     parser.add_argument("--device-model")
     parser.add_argument("--rated-rpm", type=int)
     parser.add_argument("--severity", choices=POLICY, help="已知告警等级，启用分级根因投票")
+    parser.add_argument("--prompt-version", type=int, choices=(1, 2))
+    parser.add_argument("--rollout", type=int, default=0, help="分步诊断候选版本的灰度百分比")
+    parser.add_argument("--subject", help="灰度分流稳定主体标识")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     profile = args.profile or ("extract" if args.diagnose else "chat")
     if args.severity and (not args.diagnose or args.profile):
         parser.error("--severity 需要 --diagnose，采样配置由告警策略决定")
+    if args.prompt_version is not None or args.rollout or args.subject:
+        if args.severity not in ("P1", "P2") or (
+            args.prompt_version is not None and (args.rollout or args.subject)
+        ):
+            parser.error("版本选择或灰度仅用于 P1/P2，且不能同时指定")
+        if args.prompt_version is None and (
+            not args.subject or not args.subject.strip() or not 0 <= args.rollout <= 100
+        ):
+            parser.error("灰度需要 --subject 及 0-100 的 --rollout")
+    version = args.prompt_version or (pick_prompt_version(args.subject, args.rollout) if args.subject else 1)
     if args.diagnose and (not args.device_model or not args.rated_rpm or profile != "extract"):
         parser.error("诊断需要 --device-model、--rated-rpm 及 extract 配置")
     max_tokens = args.max_tokens if args.max_tokens is not None else get_profile(profile).max_tokens
@@ -267,6 +308,7 @@ def main() -> None:
                     deep_read=args.deep_read,
                     stream=args.stream,
                     seed=args.seed,
+                    prompt_version=version,
                 )
             )
         elif args.diagnose:

@@ -1,0 +1,9 @@
+{
+  "id": "diagnose_user",
+  "version": 1,
+  "required": [
+    "data"
+  ],
+  "changelog": "Initial registered template",
+  "template": "[设备档案与告警资料]\n$data\n\n请按系统要求判定等级并给出检查项。"
+}

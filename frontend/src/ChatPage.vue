@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowUp, Bot, CheckCircle2, CircleAlert, Cpu, LoaderCircle, MessageSquare, Plus, Wrench } from '@lucide/vue'
 import { createApi } from './api'
 import { useChatHistory } from './chatHistory'
@@ -11,13 +11,17 @@ const api = createApi(() => session.token)
 const settings = ref<ModelSettings | null>(null)
 const chat = useChatHistory()
 const transcript = ref<HTMLElement | null>(null)
+let poll: ReturnType<typeof setInterval> | undefined
 const examples = ['查询 ZH-A-000001 的设备状态', '设备故障诊断需要哪些现场资料？', '查询 ZH-A-000002 的所属车间']
 
 onMounted(async () => {
+  void chat.refresh()
+  poll = setInterval(() => { if (chat.history.some(chat.isPending)) void chat.refresh() }, 3000)
   try { settings.value = await api.modelSettings() }
   catch { settings.value = null }
   void scrollToEnd()
 })
+onBeforeUnmount(() => { if (poll) clearInterval(poll) })
 
 async function scrollToEnd() {
   await nextTick()
@@ -37,10 +41,11 @@ function formatTime(value: number) {
 
 <template>
   <section class="chat-page">
-    <div class="page-heading"><div><h1>运维问答</h1><p>询问设备台账与运维知识，查看 AI 实际调用的工具。</p></div><button class="button button-secondary" @click="chat.newConversation()"><Plus :size="17"/>新问答</button></div>
+    <div class="page-heading"><div><h1>运维问答</h1><p>询问设备台账与运维知识，查看 AI 实际调用的工具。</p></div><button class="button button-secondary" :disabled="chat.loading" @click="chat.newConversation()"><Plus :size="17"/>新问答</button></div>
     <div class="chat-layout">
       <aside class="registry chat-history" aria-label="问答历史">
-        <div class="chat-history-header"><h2>问答历史</h2><small>{{ chat.storageAvailable ? '保存在当前浏览器' : '浏览器存储不可用' }}</small></div>
+        <div class="chat-history-header"><h2>问答历史</h2><small>数据库记录</small></div>
+        <div v-if="chat.historyError" class="model-feedback model-error" role="alert">{{ chat.historyError }}<button class="text-button" @click="chat.refresh(true)">重试</button></div>
         <div class="chat-history-list">
           <button v-for="item in chat.history" :key="item.id" type="button" class="chat-history-item" :class="{ 'chat-history-active': item.id === chat.activeId }" :aria-current="item.id === chat.activeId ? 'true' : undefined" @click="chat.select(item.id)">
             <MessageSquare :size="15"/><span><strong>{{ item.title }}</strong><small>{{ chat.isPending(item) ? '正在回答…' : formatTime(item.updatedAt) }}</small></span>
@@ -68,7 +73,7 @@ function formatTime(value: number) {
             <div class="chat-answer-body">
               <strong>ZhivAI</strong>
               <div v-if="turn.result" class="chat-answer-text">{{ turn.result.answer || '模型未返回文本。' }}</div>
-              <div v-else-if="turn.error" class="model-feedback model-error" role="alert"><CircleAlert :size="17"/>{{ turn.error }}</div>
+              <div v-else-if="turn.status === 'failed'" class="model-feedback model-error" role="alert"><CircleAlert :size="17"/>{{ turn.error || '此前的回答未完成，请重新发送。' }}</div>
               <div v-else class="chat-pending"><LoaderCircle class="spin" :size="17"/>正在查询并生成回答…</div>
               <div v-if="turn.result?.tool_calls.length" class="chat-tools">
                 <div class="chat-tools-heading"><Wrench :size="15"/>工具执行记录</div>
@@ -78,13 +83,14 @@ function formatTime(value: number) {
                 </div>
               </div>
               <small v-if="turn.result?.step_limit_reached" class="chat-limit">已达到工具调用轮数上限。</small>
+              <small v-if="turn.source === 'browser_import'" class="chat-limit">已从旧版浏览器历史导入</small>
             </div>
           </div>
         </article>
       </div>
       <form class="chat-composer" @submit.prevent="send">
-        <textarea v-model="chat.draft" aria-label="输入运维问题" placeholder="输入设备编号或运维问题..." rows="2" maxlength="2000" :disabled="chat.busy" @keydown.enter.exact.prevent="send"/>
-        <button type="submit" class="button button-primary" :disabled="chat.busy || !chat.draft.trim()"><ArrowUp :size="18"/>发送</button>
+        <textarea v-model="chat.draft" aria-label="输入运维问题" placeholder="输入设备编号或运维问题..." rows="2" maxlength="2000" :disabled="chat.busy || !chat.active" @keydown.enter.exact.prevent="send"/>
+        <button type="submit" class="button button-primary" :disabled="chat.busy || chat.loading || !chat.draft.trim()"><ArrowUp :size="18"/>发送</button>
       </form>
       </div>
     </div>

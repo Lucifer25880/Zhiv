@@ -30,6 +30,7 @@ export interface DeviceQuery {
 export interface Health {
   status: 'ok' | 'degraded'
   checks: { name: string; status: 'ok' | 'unavailable' | 'not_configured'; detail?: string | null }[]
+  auth_required: boolean
 }
 
 export type ChatModel = string
@@ -53,6 +54,26 @@ export interface ChatResult {
   answer: string
   tool_calls: { call_id: string; tool_name: string; ok: boolean; error: string | null; device_code: string | null; elapsed_ms: number }[]
   step_limit_reached: boolean
+}
+export interface ChatTurnRecord {
+  id: string
+  question: string
+  status: 'pending' | 'completed' | 'failed'
+  result: ChatResult | null
+  error: string | null
+  source: string
+}
+export interface ChatConversationRecord {
+  id: string
+  title: string
+  updated_at: string
+  turns: ChatTurnRecord[]
+}
+export interface ImportedConversation {
+  id: string
+  title: string
+  updated_at: string
+  turns: { question: string; result?: ChatResult; error?: string }[]
 }
 export interface ModelCheck {
   ok: boolean

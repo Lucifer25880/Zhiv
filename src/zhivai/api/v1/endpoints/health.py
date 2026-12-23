@@ -49,6 +49,7 @@ class DependencyStatus(BaseModel):
 class ReadyResponse(BaseModel):
     status: Literal["ok", "degraded"]
     checks: list[DependencyStatus]
+    auth_required: bool = False
 
 
 @router.get("/live", summary="存活探针")
@@ -73,10 +74,12 @@ async def ready(request: Request, response: Response) -> ReadyResponse:
         database = tasks.create_task(_database_status(cast(AsyncEngine, request.app.state.engine)))
         cache = tasks.create_task(_redis_status(cast(Redis | None, request.app.state.redis)))
     checks = [database.result(), cache.result()]
+    settings: Settings = request.app.state.settings
+    auth_required = bool(settings.device_read_token or settings.device_write_token or settings.is_prod)
     if any(check.status == "unavailable" for check in checks):
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-        return ReadyResponse(status="degraded", checks=checks)
-    return ReadyResponse(status="ok", checks=checks)
+        return ReadyResponse(status="degraded", checks=checks, auth_required=auth_required)
+    return ReadyResponse(status="ok", checks=checks, auth_required=auth_required)
 
 
 async def _database_status(engine: AsyncEngine) -> DependencyStatus:

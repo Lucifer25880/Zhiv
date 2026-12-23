@@ -214,7 +214,7 @@ onBeforeUnmount(() => {
     </aside>
 
     <main class="workspace">
-      <header class="topbar"><div class="breadcrumb"><Layers3 :size="18" /><span>运维工作台</span><span class="crumb-divider">/</span><strong>{{ modelPage ? '模型配置' : chatPage ? '运维问答' : '设备管理' }}</strong></div><button class="button access-button" title="配置访问 ZhivAI 后端的读写权限令牌" @click="openToken"><KeyRound :size="15" />{{ session.token ? '令牌已设置' : '访问设置' }}</button></header>
+      <header class="topbar"><div class="breadcrumb"><Layers3 :size="18" /><span>运维工作台</span><span class="crumb-divider">/</span><strong>{{ modelPage ? '模型配置' : chatPage ? '运维问答' : '设备管理' }}</strong></div><button v-if="ready?.auth_required || session.token" class="button access-button" title="配置访问 ZhivAI 后端的读写权限令牌" @click="openToken"><KeyRound :size="15" />{{ session.token ? '令牌已设置' : '访问设置' }}</button></header>
       <div class="main-content">
         <ModelSettings v-if="modelPage" />
         <ChatPage v-else-if="chatPage" />

@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, MetaData, String, UniqueConstraint, func
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, MetaData, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 NAMING_CONVENTION = {
@@ -72,3 +72,33 @@ class DeviceTag(Base):
     tag_id: Mapped[int] = mapped_column(
         ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True, index=True
     )
+
+
+class ChatConversation(TimestampMixin, Base):
+    __tablename__ = "chat_conversation"
+    __table_args__ = (Index("ix_chat_conversation_owner_updated_at", "owner", "updated_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String(80), default="新问答")
+    turns: Mapped[list["ChatTurnRecord"]] = relationship(
+        back_populates="conversation", lazy="raise", order_by="ChatTurnRecord.position"
+    )
+
+
+class ChatTurnRecord(TimestampMixin, Base):
+    __tablename__ = "chat_turn"
+    __table_args__ = (
+        Index("ix_chat_turn_conversation_created_at", "conversation_id", "created_at"),
+        UniqueConstraint("conversation_id", "position", name="uq_chat_turn_conversation_position"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("chat_conversation.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column()
+    question: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    result: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(24), default="server")
+    conversation: Mapped[ChatConversation] = relationship(back_populates="turns", lazy="raise")

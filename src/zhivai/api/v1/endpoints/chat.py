@@ -1,11 +1,12 @@
 """只读运维问答入口。"""
 
 from contextlib import AsyncExitStack
+from hashlib import sha256
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Request
 from openai import APIError, AsyncOpenAI
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from zhivai.api.deps import require_read
@@ -15,6 +16,7 @@ from zhivai.embedding.openai_provider import OpenAIEmbeddingProvider
 from zhivai.embedding.service import EmbeddingConfig, EmbeddingService
 from zhivai.llm.openai_tools import OpenAIToolProvider
 from zhivai.services.chat import ChatResult, chat_with_tools
+from zhivai.services.chat_history import ChatHistory, ChatId, ConversationView, ImportHistory
 from zhivai.services.device_cache import DeviceCache
 from zhivai.services.retrieval.service import RetrievalService
 from zhivai.services.retrieval.store import FlatVectorStore
@@ -28,10 +30,73 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    conversation_id: ChatId | None = None
+    turn_id: ChatId | None = None
+
+    @model_validator(mode="after")
+    def validate_history_ids(self) -> "ChatRequest":
+        if (self.conversation_id is None) != (self.turn_id is None):
+            raise ValueError("会话 ID 与问答 ID 必须同时提供")
+        return self
+
+
+def _owner(request: Request) -> str:
+    settings: Settings = request.app.state.settings
+    if not settings.device_read_token and not settings.device_write_token:
+        return "local"
+    scheme, _, value = request.headers.get("authorization", "").partition(" ")
+    key = value if scheme.lower() == "bearer" else request.cookies.get("zhivai_token", "")
+    return sha256(key.encode()).hexdigest()
+
+
+def _factory(request: Request) -> async_sessionmaker[AsyncSession]:
+    return cast(async_sessionmaker[AsyncSession], request.app.state.session_factory)
+
+
+@router.get("/conversations", dependencies=[Depends(require_read)])
+async def list_conversations(request: Request) -> list[ConversationView]:
+    async with _factory(request)() as session:
+        return await ChatHistory(session, _owner(request)).list_conversations()
+
+
+@router.put("/conversations/{conversation_id}", status_code=204, dependencies=[Depends(require_read)])
+async def create_conversation(conversation_id: ChatId, request: Request) -> None:
+    async with _factory(request)() as session:
+        await ChatHistory(session, _owner(request)).create(conversation_id)
+
+
+@router.post("/conversations/import", status_code=204, dependencies=[Depends(require_read)])
+async def import_conversations(payload: ImportHistory, request: Request) -> None:
+    async with _factory(request)() as session:
+        await ChatHistory(session, _owner(request)).import_history(payload.conversations)
 
 
 @router.post("", dependencies=[Depends(require_read)])
 async def chat(payload: ChatRequest, request: Request) -> ChatResult:
+    if payload.conversation_id is None or payload.turn_id is None:
+        return await _answer(payload.message, request)
+    owner = _owner(request)
+    factory = _factory(request)
+    async with factory() as session:
+        previous = await ChatHistory(session, owner).begin(
+            payload.conversation_id, payload.turn_id, payload.message
+        )
+    if previous is not None:
+        return previous
+    try:
+        result = await _answer(payload.message, request)
+    except Exception:
+        async with factory() as session:
+            await ChatHistory(session, owner).finish(
+                payload.conversation_id, payload.turn_id, None, "问答请求失败，请检查模型配置后重试。"
+            )
+        raise
+    async with factory() as session:
+        await ChatHistory(session, owner).finish(payload.conversation_id, payload.turn_id, result)
+    return result
+
+
+async def _answer(message: str, request: Request) -> ChatResult:
     settings: Settings = request.app.state.settings
     if not settings.llm_model or not settings.llm_base_url or not settings.llm_api_key:
         raise ServiceUnavailable()
@@ -74,8 +139,6 @@ async def chat(payload: ChatRequest, request: Request) -> ChatResult:
                 )
                 retrieval = RetrievalService(encoder, FlatVectorStore(config))
             tools = ToolRegistry([device_status_tool(factory, cache), knowledge_tool(retrieval)])
-            return await chat_with_tools(
-                OpenAIToolProvider(client, settings.llm_model), tools, payload.message
-            )
+            return await chat_with_tools(OpenAIToolProvider(client, settings.llm_model), tools, message)
     except (APIError, ValueError) as exc:
         raise ServiceUnavailable() from exc

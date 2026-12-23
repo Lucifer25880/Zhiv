@@ -1,4 +1,4 @@
-import type { ChatResult, Device, DeviceInput, DevicePage, DeviceQuery, Health, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput } from './types'
+import type { ChatConversationRecord, ChatResult, Device, DeviceInput, DevicePage, DeviceQuery, Health, ImportedConversation, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput } from './types'
 
 interface ErrorBody {
   code?: string
@@ -49,8 +49,13 @@ export function createApi(token: () => string) {
     modelCatalog(payload: ModelCredential, signal?: AbortSignal) {
       return request<{ models: string[] }>('/model-settings/models', { method: 'POST', body: JSON.stringify(payload), signal })
     },
-    chat(message: string, signal?: AbortSignal) {
-      return request<ChatResult>('/chat', { method: 'POST', body: JSON.stringify({ message }), signal })
+    chat(message: string, conversation_id: string, turn_id: string) {
+      return request<ChatResult>('/chat', { method: 'POST', body: JSON.stringify({ message, conversation_id, turn_id }) })
+    },
+    conversations() { return request<ChatConversationRecord[]>('/chat/conversations') },
+    createConversation(id: string) { return request<void>(`/chat/conversations/${id}`, { method: 'PUT' }) },
+    importConversations(conversations: ImportedConversation[]) {
+      return request<void>('/chat/conversations/import', { method: 'POST', body: JSON.stringify({ conversations }) })
     },
     saveModelSettings(payload: ModelSettingsInput) {
       return request<ModelSettings>('/model-settings', { method: 'PUT', body: JSON.stringify(payload) })

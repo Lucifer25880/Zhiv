@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowUpRight, CheckCircle2, CircleAlert, Cpu, KeyRound, LoaderCircle, Plug, RefreshCw, Save, Search } from '@lucide/vue'
+import { ArrowUpRight, CheckCircle2, ChevronDown, CircleAlert, Cpu, KeyRound, LoaderCircle, Plug, RefreshCw, Save, Search, X } from '@lucide/vue'
 import { ApiError, createApi } from './api'
 import { useSession } from './session'
 import type { ChatModel, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput } from './types'
@@ -15,6 +15,8 @@ const catalog = ref<string[]>([])
 const catalogSearch = ref('')
 const catalogLoading = ref(false)
 const catalogError = ref('')
+const modelDialog = ref<HTMLDialogElement | null>(null)
+const modalSelection = ref('')
 const connection = ref<ModelConnectionTest | null>(null)
 const loading = ref(true)
 const busy = ref<'save' | 'test' | null>(null)
@@ -28,9 +30,20 @@ const hasCredential = computed(() => useSaved.value || Boolean(keyDraft.value.tr
 const canSubmit = computed(() => Boolean(settings.value && hasCredential.value && chatModel.value.trim()) && !busy.value && !loading.value)
 const filteredModels = computed(() => {
   const query = catalogSearch.value.trim().toLowerCase()
-  const matching = catalog.value.filter(model => model === chatModel.value || model.toLowerCase().includes(query))
-  return catalog.value.includes(chatModel.value) ? matching : [...matching, chatModel.value]
+  return catalog.value.filter(model => model.toLowerCase().includes(query))
 })
+
+function openModelDialog() {
+  modalSelection.value = chatModel.value
+  catalogSearch.value = ''
+  modelDialog.value?.showModal()
+}
+
+function confirmModel() {
+  if (!modalSelection.value.trim()) return
+  chatModel.value = modalSelection.value.trim()
+  modelDialog.value?.close()
+}
 
 function credential(): ModelCredential {
   return useSaved.value ? { use_saved_key: true } : { api_key: keyDraft.value.trim() }
@@ -149,11 +162,7 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
           </label>
           <div class="field">
             <div class="model-list-heading"><label for="model-id">对话模型</label><button type="button" class="button button-secondary" :disabled="!hasCredential || Boolean(busy) || catalogLoading" @click="fetchModels"><LoaderCircle v-if="catalogLoading" class="spin" :size="15"/><RefreshCw v-else :size="15"/>获取模型列表</button></div>
-            <label v-if="catalog.length" class="search-field model-search"><Search :size="16"/><input v-model="catalogSearch" type="search" placeholder="按模型 ID 筛选，如 qwen、deepseek" aria-label="搜索模型 ID"/></label>
-            <select v-if="catalog.length" id="model-id" class="model-select" v-model="chatModel" :disabled="Boolean(busy)">
-              <option v-for="model in filteredModels" :key="model" :value="model" :class="{ 'model-selected-option': model === chatModel }">{{ model }}</option>
-            </select>
-            <input v-else id="model-id" v-model="chatModel" :disabled="Boolean(busy)" maxlength="160" placeholder="输入模型 ID"/>
+            <button id="model-id" type="button" class="model-picker-trigger" :disabled="Boolean(busy)" @click="openModelDialog"><span>{{ chatModel }}</span><ChevronDown :size="18"/></button>
             <small v-if="catalog.length">百炼已返回 {{ catalog.length }} 个模型。目录包含不同用途的模型，请测试所选模型是否支持工具调用。</small>
             <small v-else>可手动输入模型 ID，或获取当前百炼模型目录。</small>
             <small v-if="catalogError" class="result-bad">{{ catalogError }}</small>
@@ -195,5 +204,20 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
         </section>
       </aside>
     </div>
+    <dialog ref="modelDialog" class="dialog model-picker-dialog" aria-labelledby="model-picker-title">
+      <div class="dialog-body">
+        <header class="dialog-header"><h2 id="model-picker-title">选择对话模型</h2><button type="button" class="icon-button" aria-label="关闭模型选择" @click="modelDialog?.close()"><X :size="20"/></button></header>
+        <div class="model-picker-search"><label class="search-field model-search"><Search :size="17"/><input v-model="catalogSearch" type="search" placeholder="搜索模型 ID，如 qwen、deepseek" aria-label="搜索模型 ID"/></label>
+          <button type="button" class="button button-secondary" :disabled="!hasCredential || catalogLoading" @click="fetchModels"><RefreshCw :size="15" :class="{spin: catalogLoading}"/>刷新</button>
+        </div>
+        <div v-if="catalog.length" class="model-picker-list" role="group" aria-label="可选模型">
+          <button v-for="model in filteredModels" :key="model" type="button" class="model-picker-option" :class="{ 'model-picker-selected': model === modalSelection }" :aria-pressed="model === modalSelection" @click="modalSelection = model"><span>{{ model }}</span><CheckCircle2 v-if="model === modalSelection" :size="17"/></button>
+          <p v-if="!filteredModels.length" class="model-picker-empty">未找到匹配的模型。</p>
+        </div>
+        <div v-else class="model-picker-empty">{{ catalogLoading ? '正在读取百炼模型目录…' : '暂未获取模型目录，可手动填写。' }}</div>
+        <label class="field model-picker-manual"><span>模型 ID</span><input v-model="modalSelection" maxlength="160" aria-label="选中的模型 ID" placeholder="输入或选择模型 ID"/></label>
+        <footer class="dialog-footer"><button class="button button-secondary" type="button" @click="modelDialog?.close()">取消</button><button class="button button-primary" type="button" :disabled="!modalSelection.trim()" @click="confirmModel">确认选择</button></footer>
+      </div>
+    </dialog>
   </section>
 </template>

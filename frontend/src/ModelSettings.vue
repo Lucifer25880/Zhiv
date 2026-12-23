@@ -147,7 +147,7 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
 <template>
   <section class="model-settings-page">
     <div class="page-heading">
-      <div><h1>模型配置</h1><p>连接百炼模型服务，为运维问答和知识检索提供 AI 能力。</p></div>
+      <div><h1>模型配置</h1><p>管理对话模型与向量服务。</p></div>
     </div>
     <div v-if="loading" class="registry table-state" role="status"><LoaderCircle class="spin" :size="26"/><p>正在读取配置…</p></div>
     <div v-else class="model-layout">
@@ -157,9 +157,9 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
           <div><h2>阿里云百炼</h2><p>OpenAI 兼容接口 · 中国内地</p></div>
           <span class="status" :class="settings?.key_configured ? 'status-online' : 'status-unknown'"><i/>{{ settings?.key_configured ? '密钥已配置' : '未配置密钥' }}</span>
         </div>
-        <div class="model-panel-body">
+        <div class="model-panel-body"><div class="settings-section-heading"><KeyRound :size="17"/><h3>服务凭据</h3></div><div class="settings-fields">
           <label class="field">
-            <span><KeyRound :size="15"/> API Key</span>
+            <span>API Key</span>
             <div class="model-key-row">
               <input v-if="useSaved" type="password" value="saved-credential" aria-label="已保存的 API Key" readonly class="model-readonly"/>
               <input v-else v-model="keyDraft" type="password" autocomplete="new-password" required :disabled="Boolean(busy)" placeholder="请输入百炼 API Key"/>
@@ -170,6 +170,7 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
             <span>服务地址</span>
             <input :value="settings?.base_url || 'https://dashscope.aliyuncs.com/compatible-mode/v1'" readonly class="model-readonly"/>
           </label>
+          </div><div class="settings-section-heading"><Cpu :size="17"/><h3>模型选择</h3></div><div class="settings-fields">
           <div class="field">
             <div class="model-list-heading"><label for="model-id">对话模型</label><button type="button" class="button button-secondary" :disabled="!hasCredential || Boolean(busy) || catalogLoading" @click="fetchModels"><LoaderCircle v-if="catalogLoading" class="spin" :size="15"/><RefreshCw v-else :size="15"/>获取模型列表</button></div>
             <button id="model-id" type="button" class="model-picker-trigger" :disabled="Boolean(busy) || !hasCredential" @click="openModelDialog"><span>{{ chatModel }}</span><ChevronDown :size="18"/></button>
@@ -180,6 +181,7 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
             <span>向量模型</span>
             <input :value="hasCredential ? 'text-embedding-v4' : ''" readonly class="model-readonly"/>
           </label>
+          </div>
           <div v-if="error" class="model-feedback model-error" role="alert"><CircleAlert :size="18"/>{{ error }}</div>
           <div v-if="notice" class="model-feedback model-success" role="status"><CheckCircle2 :size="18"/>{{ notice }} <a href="#chat">前往运维问答</a></div>
         </div>
@@ -195,8 +197,8 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
       </form>
       <aside class="model-aside">
         <section class="registry model-info">
-          <h2>连接测试</h2>
-          <p>验证对话模型的工具调用能力，并检查向量输出维度。测试会产生少量 Token 用量。</p>
+          <div class="info-title"><span class="info-icon"><Plug :size="19"/></span><h2>连接测试</h2></div>
+          <p>验证工具调用和向量编码能力。</p>
           <div v-if="connection" class="model-results" role="status">
             <div v-for="(result, name) in connection" :key="name" class="model-result">
               <CheckCircle2 v-if="result.ok" :size="20" class="result-ok"/><CircleAlert v-else :size="20" class="result-bad"/>
@@ -206,8 +208,8 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
           <div v-else class="model-empty"><Plug :size="20"/><span>尚未执行本次连接测试</span></div>
         </section>
         <section class="registry model-info">
-          <h2>账户与额度</h2>
-          <p>现金余额和免费额度由阿里云账户管理，登录官方控制台即可查看。</p>
+          <div class="info-title"><span class="info-icon"><ArrowUpRight :size="19"/></span><h2>账户与额度</h2></div>
+          <p>前往阿里云管理账户与用量。</p>
           <a class="model-external" href="https://billing.aliyun.com/" target="_blank" rel="noopener noreferrer">费用与成本 <ArrowUpRight :size="15"/></a>
           <a class="model-external" href="https://bailian.console.aliyun.com/" target="_blank" rel="noopener noreferrer">百炼模型用量 <ArrowUpRight :size="15"/></a>
         </section>

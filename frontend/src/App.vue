@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   Activity, ArrowUpRight, BookOpen, CheckCircle2, ChevronLeft, ChevronRight,
-  CircleAlert, Cpu, Database, HardDrive, KeyRound, Layers3, LoaderCircle, MessageSquare, Plus, RefreshCw, Search, Trash2, X,
+  CircleAlert, Cpu, Database, HardDrive, KeyRound, Layers3, LoaderCircle, MessageSquare, Plus, RefreshCw, Search, Trash2, X, Wifi, WifiOff, CircleHelp,
 } from '@lucide/vue'
 import { ApiError, createApi } from './api'
 import DeviceDialog from './DeviceDialog.vue'
@@ -197,13 +197,13 @@ onBeforeUnmount(() => {
 <template>
   <div class="shell">
     <aside class="sidebar" aria-label="主导航">
-      <a class="brand" href="/" aria-label="ZhivAI 智维主页"><div class="brand-symbol"><Activity :size="27" :stroke-width="2.5" /></div><div><strong>Zhiv<span>AI</span></strong><small>智维运维平台</small></div></a>
+      <a class="brand" href="/" aria-label="ZhivAI 智维主页"><div class="brand-symbol"><Activity :size="27" :stroke-width="2.5" /></div><div><strong>Zhiv<span>AI</span></strong><small>智能设备运维</small></div></a>
       <div class="navigation">
-        <span class="nav-heading">运维工作台</span>
-        <a href="#devices" class="nav-item" :class="{ active: !modelPage && !chatPage }" :aria-current="!modelPage && !chatPage ? 'page' : undefined"><HardDrive :size="18" />设备管理</a>
-        <a href="#chat" class="nav-item" :class="{ active: chatPage }" :aria-current="chatPage ? 'page' : undefined"><MessageSquare :size="18" />运维问答</a>
-        <a href="#models" class="nav-item" :class="{ active: modelPage }" :aria-current="modelPage ? 'page' : undefined"><Cpu :size="18" />模型配置</a>
-        <a href="/docs" target="_blank" rel="noopener" class="nav-item"><BookOpen :size="18" />API 文档 <ArrowUpRight class="nav-arrow" :size="14" /></a>
+        <span class="nav-heading">工作台</span>
+        <a href="#devices" class="nav-item" :class="{ active: !modelPage && !chatPage }" :aria-current="!modelPage && !chatPage ? 'page' : undefined"><HardDrive :size="19" /><span>设备管理</span></a>
+        <a href="#chat" class="nav-item" :class="{ active: chatPage }" :aria-current="chatPage ? 'page' : undefined"><MessageSquare :size="19" /><span>运维问答</span></a>
+        <a href="#models" class="nav-item" :class="{ active: modelPage }" :aria-current="modelPage ? 'page' : undefined"><Cpu :size="19" /><span>模型配置</span></a>
+        <a href="/docs" target="_blank" rel="noopener" class="nav-item"><BookOpen :size="19" /><span>API 文档</span> <ArrowUpRight class="nav-arrow" :size="14" /></a>
       </div>
       <div class="sidebar-bottom">
         <div class="service-panel">
@@ -215,21 +215,37 @@ onBeforeUnmount(() => {
 
     <main class="workspace">
       <header class="topbar"><div class="breadcrumb"><Layers3 :size="18" /><span>运维工作台</span><span class="crumb-divider">/</span><strong>{{ modelPage ? '模型配置' : chatPage ? '运维问答' : '设备管理' }}</strong></div><button v-if="ready?.auth_required || session.token" class="button access-button" title="配置访问 ZhivAI 后端的读写权限令牌" @click="openToken"><KeyRound :size="15" />{{ session.token ? '令牌已设置' : '访问设置' }}</button></header>
-      <div class="main-content">
+      <div class="main-content" :class="{ 'chat-workspace': chatPage }">
         <ModelSettings v-if="modelPage" />
         <ChatPage v-else-if="chatPage" />
         <template v-else>
-        <section class="page-heading"><div><h1>设备台账</h1><p>管理现场设备、所属车间与运行状态</p></div><button class="button button-primary add-button" @click="openCreate"><Plus :size="18" />新增设备</button></section>
+        <section class="page-heading"><div><h1>设备管理</h1><p>管理现场设备、车间与运行状态。</p></div><button class="button button-primary add-button" @click="openCreate"><Plus :size="18" />新增设备</button></section>
 
         <section v-if="!listError" class="summary" aria-label="当前页设备状态">
-          <div class="summary-item total"><div class="metric-icon"><Database :size="21" /></div><div><div class="metric-label">本页设备</div><strong>{{ loading ? '–' : items.length }}</strong></div></div>
-          <div class="summary-item"><span class="metric-dot online"></span><div><div class="metric-label">在线</div><strong>{{ loading ? '–' : counts.online }}</strong></div></div>
-          <div class="summary-item"><span class="metric-dot offline"></span><div><div class="metric-label">离线</div><strong>{{ loading ? '–' : counts.offline }}</strong></div></div>
-          <div class="summary-item"><span class="metric-dot unknown"></span><div><div class="metric-label">状态未知</div><strong>{{ loading ? '–' : counts.unknown }}</strong></div></div>
+          <article class="summary-item total">
+            <div class="metric-heading"><span class="metric-label">本页设备</span><div class="metric-icon"><Database :size="19" /></div></div>
+            <strong>{{ loading ? '–' : items.length }}</strong>
+            <div class="metric-track" aria-hidden="true"><span class="track-online" :style="{ flex: counts.online }"></span><span class="track-offline" :style="{ flex: counts.offline }"></span><span class="track-unknown" :style="{ flex: counts.unknown }"></span></div>
+          </article>
+          <article class="summary-item metric-online">
+            <div class="metric-heading"><span class="metric-label">在线</span><div class="metric-icon"><Wifi :size="19" /></div></div>
+            <strong>{{ loading ? '–' : counts.online }}</strong>
+            <div class="metric-track" aria-hidden="true"><span class="track-online" :style="{ width: `${items.length ? counts.online / items.length * 100 : 0}%` }"></span></div>
+          </article>
+          <article class="summary-item metric-offline">
+            <div class="metric-heading"><span class="metric-label">离线</span><div class="metric-icon"><WifiOff :size="19" /></div></div>
+            <strong>{{ loading ? '–' : counts.offline }}</strong>
+            <div class="metric-track" aria-hidden="true"><span class="track-offline" :style="{ width: `${items.length ? counts.offline / items.length * 100 : 0}%` }"></span></div>
+          </article>
+          <article class="summary-item metric-unknown">
+            <div class="metric-heading"><span class="metric-label">状态未知</span><div class="metric-icon"><CircleHelp :size="19" /></div></div>
+            <strong>{{ loading ? '–' : counts.unknown }}</strong>
+            <div class="metric-track" aria-hidden="true"><span class="track-unknown" :style="{ width: `${items.length ? counts.unknown / items.length * 100 : 0}%` }"></span></div>
+          </article>
         </section>
 
         <section class="registry" aria-labelledby="registry-heading">
-          <div class="registry-header"><div><h2 id="registry-heading">设备列表</h2><p>按设备编号、名称或车间检索</p></div><button class="button button-secondary refresh-button" :disabled="loading" @click="load()"><RefreshCw :size="16" :class="{ spin: loading }" />刷新</button></div>
+          <div class="registry-header"><div><h2 id="registry-heading">设备台账</h2></div><button class="button button-secondary refresh-button" :disabled="loading" @click="load()"><RefreshCw :size="16" :class="{ spin: loading }" />刷新</button></div>
           <form class="filters" @submit.prevent="search">
             <label class="search-field"><Search :size="17" /><input v-model="q" maxlength="32" aria-label="设备编号或名称" placeholder="设备编号或名称" /></label>
             <label class="search-field workshop-field"><input v-model="workshop" maxlength="32" aria-label="所属车间" placeholder="所属车间（精确匹配）" /></label>
@@ -249,7 +265,7 @@ onBeforeUnmount(() => {
                 </tr>
               </tbody>
             </table>
-            <div v-if="loading" class="table-state" role="status"><LoaderCircle :size="29" class="spin" /><p>正在读取设备…</p></div>
+            <div v-if="loading" class="table-skeleton" role="status" aria-label="正在读取设备"><div v-for="row in 5" :key="row" class="skeleton-row"><span class="skeleton-block skeleton-device"></span><span class="skeleton-block"></span><span class="skeleton-block skeleton-status"></span><span class="skeleton-block"></span></div></div>
             <div v-else-if="listError" class="table-state table-error" role="alert"><CircleAlert :size="32" /><h3>设备列表加载失败</h3><p>{{ listError }}</p><button class="button button-secondary" @click="load()">重新加载</button></div>
             <div v-else-if="!items.length" class="table-state"><div class="empty-icon"><HardDrive :size="32" /></div><h3>{{ filtered ? '未找到匹配设备' : '设备台账为空' }}</h3><p>{{ filtered ? '调整检索条件再试一次。' : '新增第一台设备，开始管理现场资产。' }}</p><button v-if="filtered" class="button button-secondary" @click="clearFilters">清除筛选</button><button v-else class="button button-primary" @click="openCreate"><Plus :size="16" />新增设备</button></div>
           </div>

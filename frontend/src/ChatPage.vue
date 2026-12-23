@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowUp, Bot, CheckCircle2, CircleAlert, Cpu, LoaderCircle, MessageSquare, Plus, Wrench } from '@lucide/vue'
+import { ArrowUp, ArrowUpRight, Activity, Bot, CheckCircle2, CircleAlert, Cpu, LoaderCircle, MessageSquare, Plus, Wrench, Search, BookOpen, MapPin } from '@lucide/vue'
 import { createApi } from './api'
 import { useChatHistory } from './chatHistory'
 import { useSession } from './session'
@@ -12,7 +12,11 @@ const settings = ref<ModelSettings | null>(null)
 const chat = useChatHistory()
 const transcript = ref<HTMLElement | null>(null)
 let poll: ReturnType<typeof setInterval> | undefined
-const examples = ['查询 ZH-A-000001 的设备状态', '设备故障诊断需要哪些现场资料？', '查询 ZH-A-000002 的所属车间']
+const examples = [
+  { icon: Search, title: '查询设备状态', prompt: '查询 ZH-A-000001 的设备状态' },
+  { icon: BookOpen, title: '故障诊断资料', prompt: '设备故障诊断需要哪些现场资料？' },
+  { icon: MapPin, title: '查找所属车间', prompt: '查询 ZH-A-000002 的所属车间' },
+]
 
 onMounted(async () => {
   void chat.refresh()
@@ -41,10 +45,10 @@ function formatTime(value: number) {
 
 <template>
   <section class="chat-page">
-    <div class="page-heading"><div><h1>运维问答</h1><p>询问设备台账与运维知识，查看 AI 实际调用的工具。</p></div><button class="button button-secondary" :disabled="chat.loading" @click="chat.newConversation()"><Plus :size="17"/>新问答</button></div>
+    <div class="page-heading"><div><h1>运维问答</h1><p>查询设备状态与运维知识。</p></div></div>
     <div class="chat-layout">
       <aside class="registry chat-history" aria-label="问答历史">
-        <div class="chat-history-header"><h2>问答历史</h2><small>数据库记录</small></div>
+        <div class="chat-history-header"><button class="button button-primary new-chat-button" :disabled="chat.loading" @click="chat.newConversation()"><Plus :size="18"/>新问答</button><h2>问答历史</h2></div>
         <div v-if="chat.historyError" class="model-feedback model-error" role="alert">{{ chat.historyError }}<button class="text-button" @click="chat.refresh(true)">重试</button></div>
         <div class="chat-history-list">
           <button v-for="item in chat.history" :key="item.id" type="button" class="chat-history-item" :class="{ 'chat-history-active': item.id === chat.activeId }" :aria-current="item.id === chat.activeId ? 'true' : undefined" @click="chat.select(item.id)">
@@ -55,16 +59,16 @@ function formatTime(value: number) {
       </aside>
       <div class="registry chat-panel">
       <header class="chat-header">
-        <div class="model-provider-icon"><Bot :size="24"/></div>
-        <div><strong>ZhivAI 运维助手</strong><small>只读工具查询 · 每条问题独立处理</small></div>
+        <div class="model-provider-icon assistant-icon"><Activity :size="23"/></div>
+        <div><strong>ZhivAI 运维助手</strong><small>设备查询 · 知识检索</small></div>
         <a class="chat-model-link" href="#models"><Cpu :size="16"/>{{ settings?.key_configured ? settings.chat_model : '配置模型' }}</a>
       </header>
       <div ref="transcript" class="chat-transcript" aria-live="polite">
         <div v-if="!chat.active?.turns.length" class="chat-empty">
-          <div class="chat-empty-icon"><MessageSquare :size="30"/></div>
-          <h2>今天想了解哪台设备？</h2>
-          <p>可以查询设备状态、所属车间或检索运维资料。</p>
-          <div class="chat-examples"><button v-for="example in examples" :key="example" class="button button-secondary" @click="chat.draft = example">{{ example }}</button></div>
+          <div class="chat-empty-icon"><Activity :size="36" :stroke-width="2"/></div>
+          <h2>今天想了解什么？</h2>
+          <p>向 ZhivAI 提问，从设备数据中获取答案。</p>
+          <div class="chat-examples"><button v-for="example in examples" :key="example.title" class="chat-example" :disabled="!chat.active" @click="chat.draft = example.prompt"><component :is="example.icon" :size="19"/><span><strong>{{ example.title }}</strong><small>{{ example.prompt }}</small></span><ArrowUpRight :size="16" class="example-arrow"/></button></div>
         </div>
         <article v-for="(turn, index) in chat.active?.turns || []" :key="index" class="chat-turn">
           <div class="chat-question">{{ turn.question }}</div>
@@ -88,10 +92,9 @@ function formatTime(value: number) {
           </div>
         </article>
       </div>
-      <form class="chat-composer" @submit.prevent="send">
+      <form class="chat-composer" @submit.prevent="send"><div class="composer-box">
         <textarea v-model="chat.draft" aria-label="输入运维问题" placeholder="输入设备编号或运维问题..." rows="2" maxlength="2000" :disabled="chat.busy || !chat.active" @keydown.enter.exact.prevent="send"/>
-        <button type="submit" class="button button-primary" :disabled="chat.busy || chat.loading || !chat.draft.trim()"><ArrowUp :size="18"/>发送</button>
-      </form>
+        <div class="composer-footer"><span>Enter 发送 · Shift + Enter 换行</span><button type="submit" class="button button-primary send-button" aria-label="发送" :disabled="chat.busy || chat.loading || !chat.draft.trim()"><ArrowUp :size="20"/></button></div></div></form>
       </div>
     </div>
   </section>

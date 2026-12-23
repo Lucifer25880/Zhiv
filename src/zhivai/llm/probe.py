@@ -14,6 +14,7 @@ from openai import APIError, AsyncOpenAI
 from zhivai.core.settings import Settings, get_settings
 from zhivai.llm.context import ContextBuilder, Evidence
 from zhivai.llm.contracts import Usage
+from zhivai.llm.diagnosis_policy import POLICY, CauseBallot, Severity, parse_ballot, vote
 from zhivai.llm.openai_provider import OpenAIProvider
 from zhivai.llm.prompts import Diagnosis, PromptId, render_diagnose, system_prompt
 from zhivai.llm.sampling import PROFILES, get_profile
@@ -166,6 +167,65 @@ async def diagnose(
     raise ValueError("诊断输出连续两次未通过 JSON 校验")
 
 
+async def diagnose_cause(
+    settings: Settings,
+    *,
+    severity: Severity,
+    model: str,
+    rpm: int,
+    alarm_text: str,
+    max_tokens: int | None = None,
+    evidence: Sequence[Evidence] = (),
+    deep_read: bool = False,
+    stream: bool = False,
+    seed: int | None = None,
+) -> dict[str, object]:
+    policy = POLICY[severity]
+    question = render_diagnose(model=model, rpm=rpm, alarm_text=alarm_text, root_cause=True)
+    ballots: list[CauseBallot] = []
+    attempts: list[dict[str, object]] = []
+    for index in range(policy.votes):
+        result = await probe(
+            settings,
+            question,
+            stream=stream,
+            max_tokens=max_tokens if max_tokens is not None else get_profile(policy.profile).max_tokens,
+            evidence=evidence,
+            deep_read=deep_read,
+            sampling_profile=policy.profile,
+            seed=seed + index if seed is not None else None,
+            prompt_id=policy.prompt_id,
+        )
+        metadata = {key: value for key, value in result.items() if key != "text"}
+        attempts.append(metadata)
+        raw = result["text"]
+        try:
+            if result["finish_reason"] in ("length", "content_filter", "tool_calls") or not isinstance(
+                raw, str
+            ):
+                raise ValueError("诊断输出未正常结束")
+            ballots.append(parse_ballot(raw))
+        except ValueError:
+            metadata["validation"] = "failed"
+        else:
+            metadata["validation"] = "ok"
+    cause, share = vote([ballot.cause for ballot in ballots], policy.votes)
+    winners = [ballot for ballot in ballots if ballot.cause == cause]
+    confidence = round(sum(ballot.confidence for ballot in winners) / len(winners), 2) if winners else None
+    logger.info("severity=%s votes=%d share=%.2f cause=%s", severity, len(ballots), share, cause or "unknown")
+    return {
+        "severity": severity,
+        "cause": cause or "unknown",
+        "votes": len(ballots),
+        "planned_votes": policy.votes,
+        "share": round(share, 2),
+        "confidence": confidence,
+        "reason": None if cause else "票数不足或平票，转人工",
+        "ballots": [ballot.model_dump() for ballot in ballots],
+        "attempts": attempts,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("question")
@@ -178,9 +238,12 @@ def main() -> None:
     parser.add_argument("--diagnose", action="store_true", help="将输入作为告警描述执行结构化诊断")
     parser.add_argument("--device-model")
     parser.add_argument("--rated-rpm", type=int)
+    parser.add_argument("--severity", choices=POLICY, help="已知告警等级，启用分级根因投票")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     profile = args.profile or ("extract" if args.diagnose else "chat")
+    if args.severity and (not args.diagnose or args.profile):
+        parser.error("--severity 需要 --diagnose，采样配置由告警策略决定")
     if args.diagnose and (not args.device_model or not args.rated_rpm or profile != "extract"):
         parser.error("诊断需要 --device-model、--rated-rpm 及 extract 配置")
     max_tokens = args.max_tokens if args.max_tokens is not None else get_profile(profile).max_tokens
@@ -191,7 +254,22 @@ def main() -> None:
             Evidence(f"file-{index}", path.read_text(encoding="utf-8"))
             for index, path in enumerate(args.evidence_file, 1)
         ]
-        if args.diagnose:
+        if args.severity:
+            result = asyncio.run(
+                diagnose_cause(
+                    get_settings(),
+                    severity=args.severity,
+                    model=args.device_model,
+                    rpm=args.rated_rpm,
+                    alarm_text=args.question,
+                    max_tokens=args.max_tokens,
+                    evidence=evidence,
+                    deep_read=args.deep_read,
+                    stream=args.stream,
+                    seed=args.seed,
+                )
+            )
+        elif args.diagnose:
             result = asyncio.run(
                 diagnose(
                     get_settings(),

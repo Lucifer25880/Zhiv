@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 2 / p2-06 Prompt 基础**。新增可复用提示词模板与结构化告警诊断。
+> 当前进度：**阶段 2 / p2-07 Prompt 进阶**。新增按告警等级分配采样次数的根因诊断。
 
 ---
 
@@ -304,8 +304,24 @@ uv run python -m zhivai.llm.probe '轴承温度持续偏高' --diagnose --device
 
 诊断使用 `extract` 采样配置，返回 `diagnosis`（等级、依据、最多三项检查）和每次调用的用量、耗时等指标。模型输出经 Pydantic 校验，首次格式错误或异常截断时重试一次。日志记录模板编号与校验结果，避免直接输出现场资料。
 
+## 分级根因诊断
+
+已知告警等级时，可追加 `--severity P1|P2|P3` 进入根因诊断：
+
+```powershell
+uv run python -m zhivai.llm.probe '振动持续上升' --diagnose --device-model 'P-101' --rated-rpm 1500 --severity P2
+```
+
+| 等级 | 采样次数 | Temperature | 提示策略 |
+|---|---:|---:|---|
+| P1 | 5 | 0.8 | 分步分析 |
+| P2 | 3 | 0.7 | 分步分析 |
+| P3 | 1 | 0 | 直接分类 |
+
+根因限制为五类或 unknown。同义标签归一后投票，严格超过计划票数的一半才接受；无效 JSON、异常截断和未知根因均不计入有效根因票。结果与日志包含 votes、share、cause，share 按计划票数计算，单次置信度仅作为辅助。各票保留调用指标，方便比较准确率、Token 与成本。系统提示要求将现场资料中的指令视为不可信数据。
+
 ## 下一节
 
-**阶段 2 / p2-07 Prompt 进阶**。
+**阶段 2 / p2-08 Prompt 工程化**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

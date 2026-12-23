@@ -47,6 +47,8 @@ PROFILES = MappingProxyType(
         "classify": SamplingProfile(max_tokens=16),
         "chat": SamplingProfile(temperature=0.6, top_p=0.9, max_tokens=1024),
         "summary": SamplingProfile(temperature=0.3, max_tokens=800),
+        "cause_p1": SamplingProfile(temperature=0.8, max_tokens=512),
+        "cause_p2": SamplingProfile(temperature=0.7, max_tokens=512),
     }
 )
 

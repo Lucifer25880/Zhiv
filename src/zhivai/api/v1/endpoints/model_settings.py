@@ -9,18 +9,12 @@ from openai import APIError, APIStatusError, AsyncOpenAI
 from pydantic import BaseModel
 
 from zhivai.api.deps import require_read, require_write
-from zhivai.core.exceptions import ServiceUnavailable, ZhivError
+from zhivai.core.exceptions import ServiceUnavailable
 from zhivai.core.model_settings import ModelSettingsInput, ModelSettingsView, persist_model_settings
 from zhivai.core.settings import Settings
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/model-settings", tags=["model settings"])
-
-
-class ModelKeyRequired(ZhivError):
-    code = "MODEL_KEY_REQUIRED"
-    message = "请填写百炼 API Key"
-    status_code = 400
 
 
 class CheckResult(BaseModel):
@@ -37,13 +31,6 @@ class ConnectionTest(BaseModel):
     embedding: CheckResult
 
 
-def _configured(payload: ModelSettingsInput, request: Request) -> Settings:
-    try:
-        return payload.apply(cast(Settings, request.app.state.settings))
-    except ValueError as exc:
-        raise ModelKeyRequired() from exc
-
-
 @router.get("", dependencies=[Depends(require_read)])
 def get_model_settings(request: Request) -> ModelSettingsView:
     return ModelSettingsView.from_settings(request.app.state.settings)
@@ -51,7 +38,7 @@ def get_model_settings(request: Request) -> ModelSettingsView:
 
 @router.put("", dependencies=[Depends(require_write)])
 async def save_model_settings(payload: ModelSettingsInput, request: Request) -> ModelSettingsView:
-    updated = _configured(payload, request)
+    updated = payload.apply(cast(Settings, request.app.state.settings))
     try:
         persist_model_settings(cast(Path, request.app.state.model_settings_path), updated)
     except OSError as exc:
@@ -68,7 +55,7 @@ def _failure(model: str, exc: APIError) -> CheckResult:
 
 @router.post("/test", dependencies=[Depends(require_write)])
 async def test_model_settings(payload: ModelSettingsInput, request: Request) -> ConnectionTest:
-    settings = _configured(payload, request)
+    settings = payload.apply(cast(Settings, request.app.state.settings))
     assert (
         settings.llm_api_key is not None
         and settings.llm_model is not None

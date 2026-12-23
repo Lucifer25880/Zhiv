@@ -10,7 +10,7 @@ from zhivai.core.model_settings import BAILIAN_URL
 from zhivai.core.settings import Settings
 
 
-async def test_save_models_and_reuse_key_without_exposing_it(
+async def test_save_models_requires_explicit_key_without_exposing_it(
     app: FastAPI, client: httpx.AsyncClient, tmp_path: Path
 ) -> None:
     path = tmp_path / ".env.model"
@@ -18,7 +18,7 @@ async def test_save_models_and_reuse_key_without_exposing_it(
     initial = await client.get("/api/v1/model-settings")
     assert initial.json()["key_configured"] is False
     missing = await client.put("/api/v1/model-settings", json={"chat_model": "qwen-plus"})
-    assert missing.status_code == 400
+    assert missing.status_code == 422
     saved = await client.put(
         "/api/v1/model-settings", json={"api_key": "test-key", "chat_model": "qwen-plus"}
     )
@@ -28,11 +28,18 @@ async def test_save_models_and_reuse_key_without_exposing_it(
     assert app.state.settings.embedding_api_key == SecretStr("test-key")
     assert app.state.settings.embedding_batch_size == 10
     assert path.exists()
-    switched = await client.put("/api/v1/model-settings", json={"chat_model": "qwen-flash"})
+    for payload in ({"chat_model": "qwen-flash"}, {"chat_model": "qwen-flash", "api_key": "   "}):
+        assert (await client.put("/api/v1/model-settings", json=payload)).status_code == 422
+        assert (await client.post("/api/v1/model-settings/test", json=payload)).status_code == 422
+    assert app.state.settings.llm_model == "qwen-plus"
+    switched = await client.put(
+        "/api/v1/model-settings", json={"chat_model": "qwen-flash", "api_key": "new-test-key"}
+    )
     assert switched.json()["chat_model"] == "qwen-flash"
     restored = Settings(_env_file=path)
     assert restored.llm_model == "qwen-flash"
-    assert restored.llm_api_key == SecretStr("test-key")
+    assert restored.llm_api_key == SecretStr("new-test-key")
+    assert restored.embedding_api_key == SecretStr("new-test-key")
     assert restored.embedding_model == "text-embedding-v4"
     assert "test-key" not in (await client.get("/api/v1/model-settings")).text
     invalid = await client.put(

@@ -17,7 +17,7 @@ const error = ref('')
 const notice = ref('')
 let loadController: AbortController | undefined
 
-const canSubmit = computed(() => Boolean(settings.value && (settings.value.key_configured || keyDraft.value.trim())) && !busy.value && !loading.value)
+const canSubmit = computed(() => Boolean(settings.value && keyDraft.value.trim()) && !busy.value && !loading.value)
 const modelOptions = [
   { value: 'qwen-plus' as const, name: 'Qwen Plus', detail: '默认 · 故障诊断、运维问答、工具调用' },
   { value: 'qwen-flash' as const, name: 'Qwen Flash', detail: '快速 · 日常问答与低延迟工具调用' },
@@ -49,7 +49,7 @@ async function load() {
 }
 
 function payload(): ModelSettingsInput {
-  return { chat_model: chatModel.value, embedding_model: 'text-embedding-v4', ...(keyDraft.value.trim() ? { api_key: keyDraft.value.trim() } : {}) }
+  return { chat_model: chatModel.value, embedding_model: 'text-embedding-v4', api_key: keyDraft.value.trim() }
 }
 
 async function save() {
@@ -93,8 +93,8 @@ onBeforeUnmount(() => { loadController?.abort(); keyDraft.value = '' })
         <div class="model-panel-body">
           <label class="field">
             <span><KeyRound :size="15"/> API Key</span>
-            <input v-model="keyDraft" type="password" autocomplete="new-password" :disabled="Boolean(busy)" :placeholder="settings?.key_configured ? '已保存，留空继续使用' : '输入百炼 API Key'"/>
-            <small>密钥保存在服务端。输入框不会回显已经保存的密钥。</small>
+            <input v-model="keyDraft" type="password" autocomplete="new-password" required :disabled="Boolean(busy)" placeholder="请输入百炼 API Key"/>
+            <small>测试连接或保存配置前，请手动输入 API Key。保存后输入框自动清空。</small>
           </label>
           <label class="field">
             <span>服务地址</span>

@@ -16,15 +16,13 @@ EmbeddingModel = Literal["text-embedding-v4"]
 
 class ModelSettingsInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    api_key: SecretStr | None = None
+    api_key: SecretStr
     chat_model: ChatModel
     embedding_model: EmbeddingModel = "text-embedding-v4"
 
     @field_validator("api_key")
     @classmethod
-    def validate_key(cls, value: SecretStr | None) -> SecretStr | None:
-        if value is None:
-            return None
+    def validate_key(cls, value: SecretStr) -> SecretStr:
         raw = value.get_secret_value().strip()
         if (
             not raw
@@ -37,10 +35,6 @@ class ModelSettingsInput(BaseModel):
 
     def apply(self, settings: Settings) -> Settings:
         key = self.api_key
-        if key is None and settings.llm_base_url == BAILIAN_URL:
-            key = settings.llm_api_key
-        if key is None:
-            raise ValueError("请填写百炼 API Key")
         return settings.model_copy(
             update={
                 "llm_api_key": key,

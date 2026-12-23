@@ -42,7 +42,7 @@ export interface ModelSettings {
   embedding_dimensions: number
 }
 export interface ModelSettingsInput {
-  api_key?: string
+  api_key: string
   chat_model: ChatModel
   embedding_model: 'text-embedding-v4'
 }

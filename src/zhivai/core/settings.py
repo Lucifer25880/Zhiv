@@ -46,6 +46,17 @@ class Settings(BaseSettings):
     llm_input_price_usd: Decimal | None = Field(None, ge=0, allow_inf_nan=False)
     llm_output_price_usd: Decimal | None = Field(None, ge=0, allow_inf_nan=False)
 
+    embedding_api_key: SecretStr | None = None
+    embedding_base_url: str | None = None
+    embedding_model: str | None = None
+    embedding_revision: str = "v1"
+    embedding_dimensions: int = Field(1024, gt=0)
+    embedding_request_dimensions: bool = True
+    embedding_query_prefix: str = ""
+    embedding_document_prefix: str = ""
+    embedding_batch_size: int = Field(32, ge=1, le=2048)
+    embedding_cache_size: int = Field(1024, ge=0)
+
     @property
     def is_prod(self) -> bool:
         return self.env == "prod"

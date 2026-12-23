@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 2 / p2-08 Prompt 工程化**。新增提示词注册表、版本分流与回归评测。
+> 当前进度：**阶段 2 / p2-09 Embedding**。新增文本向量化、相似度计算与编码缓存。
 
 ---
 
@@ -333,8 +333,23 @@ uv run python -m zhivai.llm.probe '振动持续上升' --diagnose --device-model
 
 评测采用同一模型、采样参数及 20 条合成标注用例，报告准确率、格式合法率和平均输出 Token。用例包含常见根因、模拟失败案例、边界和注入样本。CI 用模拟响应验证评测指标计算，不产生真实模型调用费用。候选版本默认灰度 0%；真实模型评测通过并观察后再提高百分比，回滚时设为 0，亦可用 `--prompt-version 1` 指定基线。
 
+## Embedding 向量化
+
+`zhivai.embedding` 统一批量编码，支持 OpenAI Embeddings 兼容服务、L2 归一化、点积、余弦相似度和欧氏距离。输入输出顺序一致；模型响应数量、索引、维度和有限非零值均经过校验。编码结果包含模型、版本、维度、前缀、归一化状态和时间戳。
+
+编码服务使用有界进程内 LRU 缓存。键包含模型、版本、维度、查询/文档角色、前缀和原始文本；保留空格与缩进以免影响语义。同一批重复文本只编码一次，日志记录命中率、平均维度和耗时。后续向量集合必须绑定同一配置，换模型或版本时需重新编码并重建索引。
+
+在 `.env` 中配置独立的 `EMBEDDING_API_KEY`、`EMBEDDING_BASE_URL`、`EMBEDDING_MODEL` 和 `EMBEDDING_DIMENSIONS`。若服务不支持 dimensions 参数，设置 `EMBEDDING_REQUEST_DIMENSIONS=false` 并填写实际维度。查询/文档前缀根据模型要求配置。
+
+```powershell
+$env:PYTHONPATH = 'src'
+uv run python -m zhivai.embedding.probe
+```
+
+探测命令输出五条运维资料的余弦相似度矩阵和六条中英文查询的排序，并重复编码验证缓存。测试使用模拟 API 和手工向量验证算法；真实语义及跨语言效果需要配置模型后测量。
+
 ## 下一节
 
-**阶段 2 / p2-09 Embedding**。
+**阶段 2 / p2-10 向量检索**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。

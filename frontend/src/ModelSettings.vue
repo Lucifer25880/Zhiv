@@ -154,7 +154,6 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
               <input v-else v-model="keyDraft" type="password" autocomplete="new-password" required :disabled="Boolean(busy)" placeholder="请输入百炼 API Key"/>
               <button v-if="settings?.key_configured" type="button" class="button button-secondary" :disabled="Boolean(busy)" @click="replacing = !replacing; keyDraft = ''; clearCatalog(); if (!replacing) fetchModels()">{{ useSaved ? '更换密钥' : '取消更换' }}</button>
             </div>
-            <small>已保存的密钥可直接用于测试、模型获取和保存，页面以遮罩显示。</small>
           </label>
           <label class="field">
             <span>服务地址</span>
@@ -163,14 +162,12 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
           <div class="field">
             <div class="model-list-heading"><label for="model-id">对话模型</label><button type="button" class="button button-secondary" :disabled="!hasCredential || Boolean(busy) || catalogLoading" @click="fetchModels"><LoaderCircle v-if="catalogLoading" class="spin" :size="15"/><RefreshCw v-else :size="15"/>获取模型列表</button></div>
             <button id="model-id" type="button" class="model-picker-trigger" :disabled="Boolean(busy)" @click="openModelDialog"><span>{{ chatModel }}</span><ChevronDown :size="18"/></button>
-            <small v-if="catalog.length">百炼已返回 {{ catalog.length }} 个模型。目录包含不同用途的模型，请测试所选模型是否支持工具调用。</small>
-            <small v-else>可手动输入模型 ID，或获取当前百炼模型目录。</small>
+            <small v-if="!catalog.length && !catalogLoading">可手动输入模型 ID，或获取当前百炼模型目录。</small>
             <small v-if="catalogError" class="result-bad">{{ catalogError }}</small>
           </div>
           <label class="field">
             <span>向量模型</span>
             <input value="text-embedding-v4" readonly class="model-readonly"/>
-            <small>将维修手册和用户问题转换成 1024 维数字向量，按语义相似度检索相关资料，供 AI 回答时引用。</small>
           </label>
           <div v-if="error" class="model-feedback model-error" role="alert"><CircleAlert :size="18"/>{{ error }}</div>
           <div v-if="notice" class="model-feedback model-success" role="status"><CheckCircle2 :size="18"/>{{ notice }} <a href="#chat">前往运维问答</a></div>

@@ -32,7 +32,7 @@ export interface Health {
   checks: { name: string; status: 'ok' | 'unavailable' | 'not_configured'; detail?: string | null }[]
 }
 
-export type ChatModel = 'qwen-plus' | 'qwen-flash'
+export type ChatModel = string
 export interface ModelSettings {
   chat_model: ChatModel
   embedding_model: 'text-embedding-v4'
@@ -41,10 +41,18 @@ export interface ModelSettings {
   chat_models: ChatModel[]
   embedding_dimensions: number
 }
-export interface ModelSettingsInput {
-  api_key: string
+export interface ModelCredential {
+  api_key?: string
+  use_saved_key?: boolean
+}
+export interface ModelSettingsInput extends ModelCredential {
   chat_model: ChatModel
   embedding_model: 'text-embedding-v4'
+}
+export interface ChatResult {
+  answer: string
+  tool_calls: { call_id: string; tool_name: string; ok: boolean; error: string | null; device_code: string | null; elapsed_ms: number }[]
+  step_limit_reached: boolean
 }
 export interface ModelCheck {
   ok: boolean

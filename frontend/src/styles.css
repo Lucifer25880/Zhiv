@@ -247,5 +247,42 @@ svg { flex-shrink: 0; }
 .model-feedback { display: flex; align-items: center; gap: 9px; padding: 12px; border-radius: 6px; font-size: 13px; line-height: 1.5; }
 .model-success { color: #187452; background: #e2f4eb; }
 .model-error { color: #a43530; background: #fceae7; }
+.model-key-row, .model-list-heading { display: flex; gap: 9px; align-items: center; justify-content: space-between; }
+.model-key-row input { min-width: 0; }
+.model-list-heading .button { min-height: 34px; padding: 0 10px; font-size: 12px; }
+.model-panel-body .model-search { width: 100%; }
+.model-panel-body .model-search input { min-height: 38px; border: 0; padding: 0; }
+.model-feedback a { color: var(--teal); text-decoration: underline; white-space: nowrap; }
+.chat-page { max-width: 1140px; }
+.chat-panel { display: flex; flex-direction: column; min-height: 550px; height: min(720px, calc(100dvh - 190px)); }
+.chat-header { display: flex; align-items: center; gap: 12px; padding: 18px 22px; border-bottom: 1px solid var(--line); }
+.chat-header strong, .chat-header small { display: block; }
+.chat-header small { color: var(--muted); font-size: 12px; margin-top: 5px; }
+.chat-model-link { margin-left: auto; display: flex; align-items: center; gap: 7px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--teal); font-size: 12px; max-width: 45%; overflow-wrap: anywhere; }
+.chat-transcript { flex: 1; min-height: 0; overflow: auto; padding: 26px; }
+.chat-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%; text-align: center; }
+.chat-empty-icon { display: grid; place-items: center; width: 62px; height: 62px; border-radius: 12px; background: #e0efed; color: var(--teal); }
+.chat-empty h2 { margin: 15px 0 6px; font-size: 21px; }
+.chat-empty p { color: var(--muted); font-size: 14px; line-height: 1.6; }
+.chat-examples { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.chat-examples .button { white-space: normal; font-size: 12px; }
+.chat-turn { display: flex; flex-direction: column; gap: 16px; margin-bottom: 26px; }
+.chat-question { align-self: flex-end; max-width: 85%; background: #e2f0ee; border-radius: 8px 8px 2px 8px; padding: 13px 16px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.chat-answer { display: flex; align-items: flex-start; gap: 12px; }
+.chat-avatar { display: grid; place-items: center; background: #e0efed; color: var(--teal); width: 34px; height: 34px; border-radius: 7px; flex-shrink: 0; }
+.chat-answer-body { flex: 1; min-width: 0; }
+.chat-answer-body > strong { font-size: 13px; }
+.chat-answer-text { margin: 8px 0; font-size: 14px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-pending { color: var(--muted); display: flex; align-items: center; gap: 8px; margin-top: 9px; font-size: 13px; }
+.chat-tools { background: #f4f7f8; border: 1px solid var(--line); border-radius: 6px; padding: 12px; margin-top: 12px; }
+.chat-tools-heading, .chat-tool-row { display: flex; gap: 8px; align-items: center; font-size: 12px; }
+.chat-tools-heading { font-weight: 600; color: var(--muted); }
+.chat-tool-row { margin-top: 10px; overflow-wrap: anywhere; }
+.chat-tool-row > span { flex: 1; }
+.chat-tool-row small, .chat-limit { color: var(--muted); }
+.chat-limit { display: block; margin-top: 10px; }
+.chat-composer { display: flex; align-items: flex-end; gap: 12px; padding: 16px 22px; border-top: 1px solid var(--line); }
+.chat-composer textarea { resize: vertical; flex: 1; min-width: 0; border: 1px solid #cbd8e0; border-radius: 6px; padding: 11px; font: inherit; color: var(--ink); }
+.chat-composer textarea:focus-visible { outline: 3px solid #66b8ae; outline-offset: 2px; }
 @media (max-width: 900px) { .model-layout { grid-template-columns: 1fr; } .model-aside { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); } }
 @media (max-width: 550px) { .model-panel-header, .model-panel-body, .model-actions { padding: 16px; } .model-option code { display: none; } .model-panel-header .status { font-size: 11px; } .model-actions { flex-wrap: wrap; } }

@@ -3,26 +3,32 @@
 import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, SecretStr, StringConstraints, field_validator, model_validator
 
 from zhivai.core.settings import Settings
 
 BAILIAN_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-ChatModel = Literal["qwen-plus", "qwen-flash"]
+ChatModel = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=160, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
+    ),
+]
 EmbeddingModel = Literal["text-embedding-v4"]
 
 
-class ModelSettingsInput(BaseModel):
+class ModelCredential(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    api_key: SecretStr
-    chat_model: ChatModel
-    embedding_model: EmbeddingModel = "text-embedding-v4"
+    api_key: SecretStr | None = None
+    use_saved_key: bool = False
 
     @field_validator("api_key")
     @classmethod
-    def validate_key(cls, value: SecretStr) -> SecretStr:
+    def validate_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
         raw = value.get_secret_value().strip()
         if (
             not raw
@@ -33,8 +39,26 @@ class ModelSettingsInput(BaseModel):
             raise ValueError("API Key 格式无效")
         return SecretStr(raw)
 
+    @model_validator(mode="after")
+    def validate_choice(self) -> Self:
+        if (self.api_key is None) == (not self.use_saved_key):
+            raise ValueError("请选择已保存的密钥或输入新密钥")
+        return self
+
+    def resolve(self, settings: Settings) -> SecretStr:
+        if self.api_key is not None:
+            return self.api_key
+        if settings.llm_base_url == BAILIAN_URL and settings.llm_api_key:
+            return settings.llm_api_key
+        raise ValueError("尚未保存百炼 API Key")
+
+
+class ModelSettingsInput(ModelCredential):
+    chat_model: ChatModel
+    embedding_model: EmbeddingModel = "text-embedding-v4"
+
     def apply(self, settings: Settings) -> Settings:
-        key = self.api_key
+        key = self.resolve(settings)
         return settings.model_copy(
             update={
                 "llm_api_key": key,
@@ -68,7 +92,7 @@ class ModelSettingsView(BaseModel):
     def from_settings(cls, settings: Settings) -> Self:
         configured = settings.llm_base_url == BAILIAN_URL and bool(settings.llm_api_key)
         return cls(
-            chat_model="qwen-flash" if settings.llm_model == "qwen-flash" else "qwen-plus",
+            chat_model=settings.llm_model if configured and settings.llm_model else "qwen-plus",
             key_configured=configured,
         )
 

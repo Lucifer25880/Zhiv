@@ -2,11 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   Activity, ArrowUpRight, BookOpen, CheckCircle2, ChevronLeft, ChevronRight,
-  CircleAlert, Cpu, Database, HardDrive, KeyRound, Layers3, LoaderCircle, Plus, RefreshCw, Search, Trash2, X,
+  CircleAlert, Cpu, Database, HardDrive, KeyRound, Layers3, LoaderCircle, MessageSquare, Plus, RefreshCw, Search, Trash2, X,
 } from '@lucide/vue'
 import { ApiError, createApi } from './api'
 import DeviceDialog from './DeviceDialog.vue'
 import ModelSettings from './ModelSettings.vue'
+import ChatPage from './ChatPage.vue'
 import { useSession } from './session'
 import { statusNames } from './types'
 import type { Device, DeviceInput, DevicePage, Health } from './types'
@@ -31,6 +32,7 @@ const dialogError = ref('')
 const tokenDialog = ref<HTMLDialogElement | null>(null)
 const tokenDraft = ref('')
 const modelPage = ref(window.location.hash === '#models')
+const chatPage = ref(window.location.hash === '#chat')
 let listController: AbortController | undefined
 let healthController: AbortController | undefined
 let detailController: AbortController | undefined
@@ -184,7 +186,7 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value))
 }
 
-function syncPage() { modelPage.value = window.location.hash === '#models' }
+function syncPage() { modelPage.value = window.location.hash === '#models'; chatPage.value = window.location.hash === '#chat' }
 onMounted(() => { void load(); void refreshHealth(); window.addEventListener('hashchange', syncPage) })
 onBeforeUnmount(() => {
   window.removeEventListener('hashchange', syncPage)
@@ -198,7 +200,8 @@ onBeforeUnmount(() => {
       <a class="brand" href="/" aria-label="ZhivAI 智维主页"><div class="brand-symbol"><Activity :size="27" :stroke-width="2.5" /></div><div><strong>Zhiv<span>AI</span></strong><small>智维运维平台</small></div></a>
       <div class="navigation">
         <span class="nav-heading">运维工作台</span>
-        <a href="#devices" class="nav-item" :class="{ active: !modelPage }" :aria-current="!modelPage ? 'page' : undefined"><HardDrive :size="18" />设备管理</a>
+        <a href="#devices" class="nav-item" :class="{ active: !modelPage && !chatPage }" :aria-current="!modelPage && !chatPage ? 'page' : undefined"><HardDrive :size="18" />设备管理</a>
+        <a href="#chat" class="nav-item" :class="{ active: chatPage }" :aria-current="chatPage ? 'page' : undefined"><MessageSquare :size="18" />运维问答</a>
         <a href="#models" class="nav-item" :class="{ active: modelPage }" :aria-current="modelPage ? 'page' : undefined"><Cpu :size="18" />模型配置</a>
         <a href="/docs" target="_blank" rel="noopener" class="nav-item"><BookOpen :size="18" />API 文档 <ArrowUpRight class="nav-arrow" :size="14" /></a>
       </div>
@@ -211,9 +214,10 @@ onBeforeUnmount(() => {
     </aside>
 
     <main class="workspace">
-      <header class="topbar"><div class="breadcrumb"><Layers3 :size="18" /><span>运维工作台</span><span class="crumb-divider">/</span><strong>{{ modelPage ? '模型配置' : '设备管理' }}</strong></div><button class="button access-button" @click="openToken"><KeyRound :size="15" />{{ session.token ? '令牌已设置' : '访问设置' }}</button></header>
+      <header class="topbar"><div class="breadcrumb"><Layers3 :size="18" /><span>运维工作台</span><span class="crumb-divider">/</span><strong>{{ modelPage ? '模型配置' : chatPage ? '运维问答' : '设备管理' }}</strong></div><button class="button access-button" @click="openToken"><KeyRound :size="15" />{{ session.token ? '令牌已设置' : '访问设置' }}</button></header>
       <div class="main-content">
         <ModelSettings v-if="modelPage" />
+        <ChatPage v-else-if="chatPage" />
         <template v-else>
         <section class="page-heading"><div><h1>设备台账</h1><p>管理现场设备、所属车间与运行状态</p></div><button class="button button-primary add-button" @click="openCreate"><Plus :size="18" />新增设备</button></section>
 

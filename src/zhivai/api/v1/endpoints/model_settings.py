@@ -9,8 +9,14 @@ from openai import APIError, APIStatusError, AsyncOpenAI
 from pydantic import BaseModel
 
 from zhivai.api.deps import require_read, require_write
-from zhivai.core.exceptions import ServiceUnavailable
-from zhivai.core.model_settings import ModelSettingsInput, ModelSettingsView, persist_model_settings
+from zhivai.core.exceptions import ServiceUnavailable, ZhivError
+from zhivai.core.model_settings import (
+    BAILIAN_URL,
+    ModelCredential,
+    ModelSettingsInput,
+    ModelSettingsView,
+    persist_model_settings,
+)
 from zhivai.core.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -31,6 +37,32 @@ class ConnectionTest(BaseModel):
     embedding: CheckResult
 
 
+class ModelKeyRequired(ZhivError):
+    code = "MODEL_KEY_REQUIRED"
+    message = "尚未保存百炼 API Key，请先输入密钥"
+    status_code = 400
+
+
+class ModelCatalog(BaseModel):
+    models: list[str]
+
+
+@router.post("/models", dependencies=[Depends(require_write)])
+async def list_models(payload: ModelCredential, request: Request) -> ModelCatalog:
+    try:
+        key = payload.resolve(cast(Settings, request.app.state.settings))
+    except ValueError as exc:
+        raise ModelKeyRequired() from exc
+    try:
+        async with AsyncOpenAI(
+            base_url=BAILIAN_URL, api_key=key.get_secret_value(), timeout=15, max_retries=0
+        ) as client:
+            page = await client.models.list()
+            return ModelCatalog(models=sorted({model.id async for model in page}))
+    except APIError as exc:
+        raise ServiceUnavailable() from exc
+
+
 @router.get("", dependencies=[Depends(require_read)])
 def get_model_settings(request: Request) -> ModelSettingsView:
     return ModelSettingsView.from_settings(request.app.state.settings)
@@ -38,7 +70,10 @@ def get_model_settings(request: Request) -> ModelSettingsView:
 
 @router.put("", dependencies=[Depends(require_write)])
 async def save_model_settings(payload: ModelSettingsInput, request: Request) -> ModelSettingsView:
-    updated = payload.apply(cast(Settings, request.app.state.settings))
+    try:
+        updated = payload.apply(cast(Settings, request.app.state.settings))
+    except ValueError as exc:
+        raise ModelKeyRequired() from exc
     try:
         persist_model_settings(cast(Path, request.app.state.model_settings_path), updated)
     except OSError as exc:
@@ -55,7 +90,10 @@ def _failure(model: str, exc: APIError) -> CheckResult:
 
 @router.post("/test", dependencies=[Depends(require_write)])
 async def test_model_settings(payload: ModelSettingsInput, request: Request) -> ConnectionTest:
-    settings = payload.apply(cast(Settings, request.app.state.settings))
+    try:
+        settings = payload.apply(cast(Settings, request.app.state.settings))
+    except ValueError as exc:
+        raise ModelKeyRequired() from exc
     assert (
         settings.llm_api_key is not None
         and settings.llm_model is not None
@@ -84,7 +122,7 @@ async def test_model_settings(payload: ModelSettingsInput, request: Request) -> 
                 tool_choice={"type": "function", "function": {"name": "connection_check"}},
                 temperature=0,
                 max_tokens=64,
-                extra_body={"enable_thinking": False},
+                extra_body={"enable_thinking": False} if settings.llm_model.startswith("qwen") else None,
             )
             ok = bool(response.choices and response.choices[0].message.tool_calls)
             chat = CheckResult(

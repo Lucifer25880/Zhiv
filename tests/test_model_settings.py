@@ -32,6 +32,12 @@ async def test_save_models_requires_explicit_key_without_exposing_it(
         assert (await client.put("/api/v1/model-settings", json=payload)).status_code == 422
         assert (await client.post("/api/v1/model-settings/test", json=payload)).status_code == 422
     assert app.state.settings.llm_model == "qwen-plus"
+    reused = await client.put(
+        "/api/v1/model-settings", json={"chat_model": "deepseek-v4.1-flash", "use_saved_key": True}
+    )
+    assert reused.status_code == 200
+    assert reused.json()["chat_model"] == "deepseek-v4.1-flash"
+    assert app.state.settings.llm_api_key == SecretStr("test-key")
     switched = await client.put(
         "/api/v1/model-settings", json={"chat_model": "qwen-flash", "api_key": "new-test-key"}
     )
@@ -69,6 +75,46 @@ async def test_model_settings_requires_write_token(
         )
     ).status_code == 403
     assert not app.state.model_settings_path.exists()
+
+
+async def test_model_catalog_uses_saved_key_and_returns_provider_ids(
+    app: FastAPI, client: httpx.AsyncClient, monkeypatch
+) -> None:
+    app.state.settings = app.state.settings.model_copy(
+        update={
+            "llm_api_key": SecretStr("test-key"),
+            "llm_base_url": BAILIAN_URL,
+        }
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/compatible-mode/v1/models"
+        assert request.headers["Authorization"] == "Bearer test-key"
+        return httpx.Response(
+            200,
+            json={
+                "object": "list",
+                "data": [
+                    {"id": name, "object": "model", "created": 1, "owned_by": "provider"}
+                    for name in ("qwen-plus", "deepseek-v4.1-flash", "text-embedding-v4")
+                ],
+            },
+        )
+
+    def factory(**kwargs: object) -> AsyncOpenAI:
+        assert kwargs["base_url"] == BAILIAN_URL
+        return AsyncOpenAI(
+            api_key="test-key",
+            base_url=BAILIAN_URL,
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        )
+
+    monkeypatch.setattr("zhivai.api.v1.endpoints.model_settings.AsyncOpenAI", factory)
+    result = await client.post("/api/v1/model-settings/models", json={"use_saved_key": True})
+    assert result.status_code == 200
+    assert result.json()["models"] == ["deepseek-v4.1-flash", "qwen-plus", "text-embedding-v4"]
+    assert "test-key" not in result.text
+    assert (await client.post("/api/v1/model-settings/models", json={})).status_code == 422
 
 
 async def test_model_connection_check_is_explicit_and_does_not_save(

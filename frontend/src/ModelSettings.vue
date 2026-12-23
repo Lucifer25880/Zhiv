@@ -1,27 +1,65 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowUpRight, CheckCircle2, CircleAlert, Cpu, KeyRound, LoaderCircle, Plug, Save } from '@lucide/vue'
+import { ArrowUpRight, CheckCircle2, CircleAlert, Cpu, KeyRound, LoaderCircle, Plug, RefreshCw, Save, Search } from '@lucide/vue'
 import { ApiError, createApi } from './api'
 import { useSession } from './session'
-import type { ChatModel, ModelConnectionTest, ModelSettings, ModelSettingsInput } from './types'
+import type { ChatModel, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput } from './types'
 
 const session = useSession()
 const api = createApi(() => session.token)
 const settings = ref<ModelSettings | null>(null)
 const keyDraft = ref('')
+const replacing = ref(false)
 const chatModel = ref<ChatModel>('qwen-plus')
+const catalog = ref<string[]>([])
+const catalogSearch = ref('')
+const catalogLoading = ref(false)
+const catalogError = ref('')
 const connection = ref<ModelConnectionTest | null>(null)
 const loading = ref(true)
 const busy = ref<'save' | 'test' | null>(null)
 const error = ref('')
 const notice = ref('')
 let loadController: AbortController | undefined
+let catalogController: AbortController | undefined
 
-const canSubmit = computed(() => Boolean(settings.value && keyDraft.value.trim()) && !busy.value && !loading.value)
-const modelOptions = [
-  { value: 'qwen-plus' as const, name: 'Qwen Plus', detail: '默认 · 故障诊断、运维问答、工具调用' },
-  { value: 'qwen-flash' as const, name: 'Qwen Flash', detail: '快速 · 日常问答与低延迟工具调用' },
-]
+const useSaved = computed(() => Boolean(settings.value?.key_configured && !replacing.value))
+const hasCredential = computed(() => useSaved.value || Boolean(keyDraft.value.trim()))
+const canSubmit = computed(() => Boolean(settings.value && hasCredential.value && chatModel.value.trim()) && !busy.value && !loading.value)
+const filteredModels = computed(() => {
+  const query = catalogSearch.value.trim().toLowerCase()
+  const matching = catalog.value.filter(model => model.toLowerCase().includes(query))
+  return [...new Set([chatModel.value, ...matching])]
+})
+
+function credential(): ModelCredential {
+  return useSaved.value ? { use_saved_key: true } : { api_key: keyDraft.value.trim() }
+}
+
+function clearCatalog() {
+  catalogController?.abort()
+  catalog.value = []
+  catalogSearch.value = ''
+  catalogError.value = ''
+  catalogLoading.value = false
+}
+
+async function fetchModels() {
+  if (!hasCredential.value || busy.value || catalogLoading.value) return
+  catalogController?.abort()
+  const controller = new AbortController()
+  catalogController = controller
+  catalogLoading.value = true
+  catalogError.value = ''
+  try {
+    const data = await api.modelCatalog(credential(), controller.signal)
+    if (!controller.signal.aborted) catalog.value = data.models
+  } catch (value) {
+    if (!controller.signal.aborted) catalogError.value = messageOf(value)
+  } finally {
+    if (catalogController === controller) catalogLoading.value = false
+  }
+}
 
 function messageOf(value: unknown) {
   if (value instanceof ApiError) return value.message
@@ -40,7 +78,10 @@ async function load() {
     settings.value = data
     chatModel.value = data.chat_model
     keyDraft.value = ''
+    replacing.value = !data.key_configured
     connection.value = null
+    clearCatalog()
+    if (data.key_configured) void fetchModels()
   } catch (value) {
     if (!controller.signal.aborted) error.value = messageOf(value)
   } finally {
@@ -49,7 +90,7 @@ async function load() {
 }
 
 function payload(): ModelSettingsInput {
-  return { chat_model: chatModel.value, embedding_model: 'text-embedding-v4', api_key: keyDraft.value.trim() }
+  return { chat_model: chatModel.value, embedding_model: 'text-embedding-v4', ...credential() }
 }
 
 async function save() {
@@ -58,6 +99,7 @@ async function save() {
   try {
     settings.value = await api.saveModelSettings(payload())
     keyDraft.value = ''
+    replacing.value = false
     notice.value = '模型配置已保存，新的问答将立即使用此配置。'
   } catch (value) { error.value = messageOf(value) }
   finally { busy.value = null }
@@ -72,9 +114,10 @@ async function test() {
 }
 
 watch([chatModel, keyDraft], () => { connection.value = null })
+watch(keyDraft, () => { if (replacing.value) clearCatalog() })
 watch(() => session.token, () => { void load() })
 onMounted(() => { void load() })
-onBeforeUnmount(() => { loadController?.abort(); keyDraft.value = '' })
+onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); keyDraft.value = '' })
 </script>
 
 <template>
@@ -93,28 +136,35 @@ onBeforeUnmount(() => { loadController?.abort(); keyDraft.value = '' })
         <div class="model-panel-body">
           <label class="field">
             <span><KeyRound :size="15"/> API Key</span>
-            <input v-model="keyDraft" type="password" autocomplete="new-password" required :disabled="Boolean(busy)" placeholder="请输入百炼 API Key"/>
-            <small>测试连接或保存配置前，请手动输入 API Key。保存后输入框自动清空。</small>
+            <div class="model-key-row">
+              <input v-if="useSaved" type="password" value="saved-credential" aria-label="已保存的 API Key" readonly class="model-readonly"/>
+              <input v-else v-model="keyDraft" type="password" autocomplete="new-password" required :disabled="Boolean(busy)" placeholder="请输入百炼 API Key"/>
+              <button v-if="settings?.key_configured" type="button" class="button button-secondary" :disabled="Boolean(busy)" @click="replacing = !replacing; keyDraft = ''; clearCatalog(); if (!replacing) fetchModels()">{{ useSaved ? '更换密钥' : '取消更换' }}</button>
+            </div>
+            <small>已保存的密钥可直接用于测试、模型获取和保存，页面以遮罩显示。</small>
           </label>
           <label class="field">
             <span>服务地址</span>
             <input :value="settings?.base_url || 'https://dashscope.aliyuncs.com/compatible-mode/v1'" readonly class="model-readonly"/>
           </label>
-          <fieldset class="model-options" :disabled="Boolean(busy)">
-            <legend>对话模型</legend>
-            <label v-for="option in modelOptions" :key="option.value" class="model-option" :class="{ 'model-option-selected': chatModel === option.value }">
-              <input v-model="chatModel" type="radio" name="chat-model" :value="option.value"/>
-              <span><strong>{{ option.name }}</strong><small>{{ option.detail }}</small></span>
-              <code>{{ option.value }}</code>
-            </label>
-          </fieldset>
+          <div class="field">
+            <div class="model-list-heading"><label for="model-id">对话模型</label><button type="button" class="button button-secondary" :disabled="!hasCredential || Boolean(busy) || catalogLoading" @click="fetchModels"><LoaderCircle v-if="catalogLoading" class="spin" :size="15"/><RefreshCw v-else :size="15"/>获取模型列表</button></div>
+            <label v-if="catalog.length" class="search-field model-search"><Search :size="16"/><input v-model="catalogSearch" type="search" placeholder="搜索模型 ID" aria-label="搜索模型 ID"/></label>
+            <select v-if="catalog.length" id="model-id" v-model="chatModel" :disabled="Boolean(busy)">
+              <option v-for="model in filteredModels" :key="model" :value="model">{{ model }}</option>
+            </select>
+            <input v-else id="model-id" v-model="chatModel" :disabled="Boolean(busy)" maxlength="160" placeholder="输入模型 ID"/>
+            <small v-if="catalog.length">百炼已返回 {{ catalog.length }} 个模型。目录包含不同用途的模型，请测试所选模型是否支持工具调用。</small>
+            <small v-else>可手动输入模型 ID，或获取当前百炼模型目录。</small>
+            <small v-if="catalogError" class="result-bad">{{ catalogError }}</small>
+          </div>
           <label class="field">
             <span>向量模型</span>
             <input value="text-embedding-v4" readonly class="model-readonly"/>
-            <small>1024 维向量 · 支持中文和英文知识检索</small>
+            <small>将维修手册和用户问题转换成 1024 维数字向量，按语义相似度检索相关资料，供 AI 回答时引用。</small>
           </label>
           <div v-if="error" class="model-feedback model-error" role="alert"><CircleAlert :size="18"/>{{ error }}</div>
-          <div v-if="notice" class="model-feedback model-success" role="status"><CheckCircle2 :size="18"/>{{ notice }}</div>
+          <div v-if="notice" class="model-feedback model-success" role="status"><CheckCircle2 :size="18"/>{{ notice }} <a href="#chat">前往运维问答</a></div>
         </div>
         <footer class="model-actions">
           <button type="button" class="button button-secondary" :disabled="!canSubmit" @click="test">

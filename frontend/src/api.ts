@@ -1,4 +1,4 @@
-import type { Device, DeviceInput, DevicePage, DeviceQuery, Health, ModelConnectionTest, ModelSettings, ModelSettingsInput } from './types'
+import type { ChatResult, Device, DeviceInput, DevicePage, DeviceQuery, Health, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput } from './types'
 
 interface ErrorBody {
   code?: string
@@ -46,6 +46,12 @@ export function createApi(token: () => string) {
     },
     remove(id: number) { return request<void>(`/devices/${id}`, { method: 'DELETE' }) },
     modelSettings(signal?: AbortSignal) { return request<ModelSettings>('/model-settings', { signal }) },
+    modelCatalog(payload: ModelCredential, signal?: AbortSignal) {
+      return request<{ models: string[] }>('/model-settings/models', { method: 'POST', body: JSON.stringify(payload), signal })
+    },
+    chat(message: string, signal?: AbortSignal) {
+      return request<ChatResult>('/chat', { method: 'POST', body: JSON.stringify({ message }), signal })
+    },
     saveModelSettings(payload: ModelSettingsInput) {
       return request<ModelSettings>('/model-settings', { method: 'PUT', body: JSON.stringify(payload) })
     },

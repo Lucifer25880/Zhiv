@@ -19,7 +19,7 @@ const modelDialog = ref<HTMLDialogElement | null>(null)
 const modalSelection = ref('')
 const connection = ref<ModelConnectionTest | null>(null)
 const loading = ref(true)
-const busy = ref<'save' | 'test' | null>(null)
+const busy = ref<'save' | 'test' | 'clear' | null>(null)
 const error = ref('')
 const notice = ref('')
 let loadController: AbortController | undefined
@@ -113,7 +113,18 @@ async function save() {
     settings.value = await api.saveModelSettings(payload())
     keyDraft.value = ''
     replacing.value = false
-    notice.value = '模型配置已保存，新的问答将立即使用此配置。'
+    notice.value = '当前会话配置已保存，8 小时后失效。'
+  } catch (value) { error.value = messageOf(value) }
+  finally { busy.value = null }
+}
+
+async function clearSettings() {
+  if (busy.value) return
+  busy.value = 'clear'; error.value = ''; notice.value = ''
+  try {
+    await api.clearModelSettings()
+    await load()
+    notice.value = '当前会话的密钥已清除。'
   } catch (value) { error.value = messageOf(value) }
   finally { busy.value = null }
 }
@@ -155,6 +166,7 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
               <button v-if="settings?.key_configured" type="button" class="button button-secondary" :disabled="Boolean(busy)" @click="replacing = !replacing; keyDraft = ''; clearCatalog(); if (!replacing) fetchModels()">{{ useSaved ? '更换密钥' : '取消更换' }}</button>
             </div>
           </label>
+          <small>密钥仅在当前会话内存中保存，8 小时后失效。</small>
           <label class="field">
             <span>服务地址</span>
             <input :value="settings?.base_url || 'https://dashscope.aliyuncs.com/compatible-mode/v1'" readonly class="model-readonly"/>
@@ -173,6 +185,7 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
           <div v-if="notice" class="model-feedback model-success" role="status"><CheckCircle2 :size="18"/>{{ notice }} <a href="#chat">前往运维问答</a></div>
         </div>
         <footer class="model-actions">
+          <button v-if="settings?.key_configured" type="button" class="button button-secondary" :disabled="Boolean(busy)" @click="clearSettings">清除密钥</button>
           <button type="button" class="button button-secondary" :disabled="!canSubmit" @click="test">
             <LoaderCircle v-if="busy === 'test'" :size="16" class="spin"/><Plug v-else :size="16"/>{{ busy === 'test' ? '验证中…' : '测试连接' }}
           </button>

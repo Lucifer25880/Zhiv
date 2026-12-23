@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from zhivai.api.deps import require_read
 from zhivai.core.exceptions import ServiceUnavailable
+from zhivai.core.model_settings import model_sessions
 from zhivai.core.settings import Settings
 from zhivai.embedding.openai_provider import OpenAIEmbeddingProvider
 from zhivai.embedding.service import EmbeddingConfig, EmbeddingService
@@ -97,7 +98,7 @@ async def chat(payload: ChatRequest, request: Request) -> ChatResult:
 
 
 async def _answer(message: str, request: Request) -> ChatResult:
-    settings: Settings = request.app.state.settings
+    settings = model_sessions(request).get(request)
     if not settings.llm_model or not settings.llm_base_url or not settings.llm_api_key:
         raise ServiceUnavailable()
     factory = cast(async_sessionmaker[AsyncSession], request.app.state.session_factory)

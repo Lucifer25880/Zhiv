@@ -60,6 +60,7 @@ export function createApi(token: () => string) {
     saveModelSettings(payload: ModelSettingsInput) {
       return request<ModelSettings>('/model-settings', { method: 'PUT', body: JSON.stringify(payload) })
     },
+    clearModelSettings() { return request<void>('/model-settings', { method: 'DELETE' }) },
     testModelSettings(payload: ModelSettingsInput) {
       return request<ModelConnectionTest>('/model-settings/test', { method: 'POST', body: JSON.stringify(payload) })
     },

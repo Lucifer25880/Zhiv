@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from zhivai import __version__
 from zhivai.api.errors import RequestContextMiddleware, install_error_handlers
 from zhivai.api.v1.router import api_router
-from zhivai.core.settings import MODEL_SETTINGS_FILE, Settings, get_settings
+from zhivai.core.model_settings import ModelSessions
+from zhivai.core.settings import Settings, get_settings
 from zhivai.db.session import make_engine
 from zhivai.llm.prompts import get_registry
 from zhivai.services.device_cache import DeviceCache
@@ -41,6 +42,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.device_cache = DeviceCache(redis, ttl=settings.device_cache_ttl)
         yield
     finally:
+        app.state.model_sessions.close()
         try:
             if redis is not None:
                 await redis.aclose()
@@ -63,7 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json",
     )
     app.state.settings = settings
-    app.state.model_settings_path = MODEL_SETTINGS_FILE
+    app.state.model_sessions = ModelSessions()
     app.dependency_overrides[get_settings] = lambda: app.state.settings
     app.add_middleware(RequestContextMiddleware)
     install_error_handlers(app)

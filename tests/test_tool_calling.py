@@ -151,13 +151,16 @@ async def test_chat_api_real_device_query_and_tool_feedback(
         },
     )
     assert created.status_code == 201
-    app.state.settings = app.state.settings.model_copy(
-        update={
-            "llm_model": "test",
-            "llm_base_url": "https://example.test/v1",
-            "llm_api_key": SecretStr("test-key"),
-            "embedding_model": None,
-        }
+    configured = await client.put(
+        "/api/v1/model-settings", json={"api_key": "test-key", "chat_model": "qwen-plus"}
+    )
+    assert configured.status_code == 200
+    session_id = client.cookies["zhivai_model_session"]
+    owner, settings, timer = app.state.model_sessions.entries[session_id]
+    app.state.model_sessions.entries[session_id] = (
+        owner,
+        settings.model_copy(update={"embedding_model": None}),
+        timer,
     )
     seen = []
 

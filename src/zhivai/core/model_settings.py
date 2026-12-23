@@ -1,10 +1,11 @@
-"""服务端保存百炼模型配置，密钥只在写入时接受。"""
+"""百炼模型配置及会话内存存储。"""
 
-import json
-from pathlib import Path
-from tempfile import NamedTemporaryFile
+from asyncio import TimerHandle, get_running_loop
+from hashlib import sha256
+from secrets import token_urlsafe
 from typing import Annotated, Literal, Self
 
+from fastapi import Request, Response
 from pydantic import BaseModel, ConfigDict, SecretStr, StringConstraints, field_validator, model_validator
 
 from zhivai.core.settings import Settings
@@ -97,37 +98,62 @@ class ModelSettingsView(BaseModel):
         )
 
 
-def persist_model_settings(path: Path, settings: Settings) -> None:
-    if settings.llm_api_key is None or settings.embedding_api_key is None:
-        raise ValueError("模型密钥缺失")
-    values = {
-        "LLM_API_KEY": settings.llm_api_key.get_secret_value(),
-        "LLM_BASE_URL": settings.llm_base_url,
-        "LLM_MODEL": settings.llm_model,
-        "LLM_CONTEXT_WINDOW": "",
-        "LLM_INPUT_PRICE_USD": "",
-        "LLM_OUTPUT_PRICE_USD": "",
-        "EMBEDDING_API_KEY": settings.embedding_api_key.get_secret_value(),
-        "EMBEDDING_BASE_URL": settings.embedding_base_url,
-        "EMBEDDING_MODEL": settings.embedding_model,
-        "EMBEDDING_DIMENSIONS": str(settings.embedding_dimensions),
-        "EMBEDDING_REQUEST_DIMENSIONS": "true",
-        "EMBEDDING_BATCH_SIZE": str(settings.embedding_batch_size),
-        "EMBEDDING_REVISION": settings.embedding_revision,
-        "EMBEDDING_QUERY_PREFIX": settings.embedding_query_prefix,
-        "EMBEDDING_DOCUMENT_PREFIX": settings.embedding_document_prefix,
-    }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary: Path | None = None
-    try:
-        with NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=path.parent, prefix=".env.model.", delete=False
-        ) as file:
-            temporary = Path(file.name)
-            file.writelines(
-                f"{name}={json.dumps(value, ensure_ascii=False)}\n" for name, value in values.items()
-            )
-        temporary.replace(path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+SESSION_COOKIE = "zhivai_model_session"
+SESSION_TTL = 8 * 60 * 60
+
+
+class ModelSessions:
+    def __init__(self) -> None:
+        self.entries: dict[str, tuple[str, Settings, TimerHandle]] = {}
+
+    def get(self, request: Request) -> Settings:
+        session_id = request.cookies.get(SESSION_COOKIE, "")
+        entry = self.entries.get(session_id)
+        if entry and entry[0] == self._owner(request):
+            return entry[1]
+        base: Settings = request.app.state.settings
+        return base.model_copy(update={"llm_api_key": None, "embedding_api_key": None})
+
+    def save(self, request: Request, response: Response, settings: Settings) -> None:
+        previous_id = request.cookies.get(SESSION_COOKIE, "")
+        previous = self.entries.get(previous_id)
+        if previous and previous[0] == self._owner(request):
+            self.discard(previous_id)
+        session_id = token_urlsafe(32)
+        timer = get_running_loop().call_later(SESSION_TTL, self.discard, session_id)
+        self.entries[session_id] = (self._owner(request), settings, timer)
+        response.set_cookie(
+            SESSION_COOKIE,
+            session_id,
+            httponly=True,
+            samesite="strict",
+            secure=settings.is_prod or request.url.scheme == "https",
+            path="/api/v1",
+        )
+
+    def discard(self, session_id: str) -> None:
+        entry = self.entries.pop(session_id, None)
+        if entry:
+            entry[2].cancel()
+
+    def clear(self, request: Request, response: Response) -> None:
+        session_id = request.cookies.get(SESSION_COOKIE, "")
+        entry = self.entries.get(session_id)
+        if entry and entry[0] == self._owner(request):
+            self.discard(session_id)
+        response.delete_cookie(SESSION_COOKIE, path="/api/v1")
+
+    def close(self) -> None:
+        for session_id in list(self.entries):
+            self.discard(session_id)
+
+    @staticmethod
+    def _owner(request: Request) -> str:
+        scheme, _, value = request.headers.get("authorization", "").partition(" ")
+        token = value if scheme.lower() == "bearer" else request.cookies.get("zhivai_token", "")
+        return sha256(token.encode()).hexdigest()
+
+
+def model_sessions(request: Request) -> ModelSessions:
+    sessions: ModelSessions = request.app.state.model_sessions
+    return sessions

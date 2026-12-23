@@ -1,10 +1,6 @@
 """百炼模型配置及显式连接测试。"""
 
-import logging
-from pathlib import Path
-from typing import cast
-
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from openai import APIError, APIStatusError, AsyncOpenAI
 from pydantic import BaseModel
 
@@ -15,11 +11,9 @@ from zhivai.core.model_settings import (
     ModelCredential,
     ModelSettingsInput,
     ModelSettingsView,
-    persist_model_settings,
+    model_sessions,
 )
-from zhivai.core.settings import Settings
 
-logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/model-settings", tags=["model settings"])
 
 
@@ -50,7 +44,7 @@ class ModelCatalog(BaseModel):
 @router.post("/models", dependencies=[Depends(require_write)])
 async def list_models(payload: ModelCredential, request: Request) -> ModelCatalog:
     try:
-        key = payload.resolve(cast(Settings, request.app.state.settings))
+        key = payload.resolve(model_sessions(request).get(request))
     except ValueError as exc:
         raise ModelKeyRequired() from exc
     try:
@@ -64,23 +58,25 @@ async def list_models(payload: ModelCredential, request: Request) -> ModelCatalo
 
 
 @router.get("", dependencies=[Depends(require_read)])
-def get_model_settings(request: Request) -> ModelSettingsView:
-    return ModelSettingsView.from_settings(request.app.state.settings)
+async def get_model_settings(request: Request) -> ModelSettingsView:
+    return ModelSettingsView.from_settings(model_sessions(request).get(request))
 
 
 @router.put("", dependencies=[Depends(require_write)])
-async def save_model_settings(payload: ModelSettingsInput, request: Request) -> ModelSettingsView:
+async def save_model_settings(
+    payload: ModelSettingsInput, request: Request, response: Response
+) -> ModelSettingsView:
     try:
-        updated = payload.apply(cast(Settings, request.app.state.settings))
+        updated = payload.apply(model_sessions(request).get(request))
     except ValueError as exc:
         raise ModelKeyRequired() from exc
-    try:
-        persist_model_settings(cast(Path, request.app.state.model_settings_path), updated)
-    except OSError as exc:
-        logger.warning("model settings persistence failed type=%s", type(exc).__name__)
-        raise ServiceUnavailable() from exc
-    request.app.state.settings = updated
+    model_sessions(request).save(request, response, updated)
     return ModelSettingsView.from_settings(updated)
+
+
+@router.delete("", status_code=204, dependencies=[Depends(require_write)])
+async def clear_model_settings(request: Request, response: Response) -> None:
+    model_sessions(request).clear(request, response)
 
 
 def _failure(model: str, exc: APIError) -> CheckResult:
@@ -91,7 +87,7 @@ def _failure(model: str, exc: APIError) -> CheckResult:
 @router.post("/test", dependencies=[Depends(require_write)])
 async def test_model_settings(payload: ModelSettingsInput, request: Request) -> ConnectionTest:
     try:
-        settings = payload.apply(cast(Settings, request.app.state.settings))
+        settings = payload.apply(model_sessions(request).get(request))
     except ValueError as exc:
         raise ModelKeyRequired() from exc
     assert (

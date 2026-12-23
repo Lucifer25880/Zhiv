@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 
@@ -7,14 +8,12 @@ from openai import AsyncOpenAI
 from pydantic import SecretStr
 
 from zhivai.core.model_settings import BAILIAN_URL
-from zhivai.core.settings import Settings
 
 
 async def test_save_models_requires_explicit_key_without_exposing_it(
     app: FastAPI, client: httpx.AsyncClient, tmp_path: Path
 ) -> None:
     path = tmp_path / ".env.model"
-    app.state.model_settings_path = path
     initial = await client.get("/api/v1/model-settings")
     assert initial.json()["key_configured"] is False
     missing = await client.put("/api/v1/model-settings", json={"chat_model": "qwen-plus"})
@@ -24,40 +23,47 @@ async def test_save_models_requires_explicit_key_without_exposing_it(
     )
     assert saved.status_code == 200 and saved.json()["key_configured"] is True
     assert "test-key" not in saved.text
-    assert app.state.settings.llm_api_key == SecretStr("test-key")
-    assert app.state.settings.embedding_api_key == SecretStr("test-key")
-    assert app.state.settings.embedding_batch_size == 10
-    assert path.exists()
+    assert app.state.settings.llm_api_key is None
+    assert app.state.settings.embedding_api_key is None
+    assert not path.exists()
+    assert "HttpOnly" in saved.headers["set-cookie"]
+    assert "test-key" not in saved.headers["set-cookie"]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as other:
+        assert not (await other.get("/api/v1/model-settings")).json()["key_configured"]
+        assert (
+            await other.post("/api/v1/model-settings/models", json={"use_saved_key": True})
+        ).status_code == 400
+        assert (await other.post("/api/v1/chat", json={"message": "test"})).status_code == 503
     for payload in ({"chat_model": "qwen-flash"}, {"chat_model": "qwen-flash", "api_key": "   "}):
         assert (await client.put("/api/v1/model-settings", json=payload)).status_code == 422
         assert (await client.post("/api/v1/model-settings/test", json=payload)).status_code == 422
-    assert app.state.settings.llm_model == "qwen-plus"
+    assert (await client.get("/api/v1/model-settings")).json()["chat_model"] == "qwen-plus"
     reused = await client.put(
         "/api/v1/model-settings", json={"chat_model": "deepseek-v4.1-flash", "use_saved_key": True}
     )
     assert reused.status_code == 200
     assert reused.json()["chat_model"] == "deepseek-v4.1-flash"
-    assert app.state.settings.llm_api_key == SecretStr("test-key")
+    assert app.state.settings.llm_api_key is None
     switched = await client.put(
         "/api/v1/model-settings", json={"chat_model": "qwen-flash", "api_key": "new-test-key"}
     )
     assert switched.json()["chat_model"] == "qwen-flash"
-    restored = Settings(_env_file=path)
-    assert restored.llm_model == "qwen-flash"
-    assert restored.llm_api_key == SecretStr("new-test-key")
-    assert restored.embedding_api_key == SecretStr("new-test-key")
-    assert restored.embedding_model == "text-embedding-v4"
+    assert not path.exists()
+    assert (await client.get("/api/v1/model-settings")).json()["chat_model"] == "qwen-flash"
     assert "test-key" not in (await client.get("/api/v1/model-settings")).text
     invalid = await client.put(
         "/api/v1/model-settings", json={"chat_model": "qwen-plus", "base_url": "https://example.test"}
     )
     assert invalid.status_code == 422
+    assert (await client.delete("/api/v1/model-settings")).status_code == 204
+    assert not (await client.get("/api/v1/model-settings")).json()["key_configured"]
+    assert not app.state.model_sessions.entries
 
 
 async def test_model_settings_requires_write_token(
     app: FastAPI, client: httpx.AsyncClient, tmp_path: Path
 ) -> None:
-    app.state.model_settings_path = tmp_path / ".env.model"
+    path = tmp_path / ".env.model"
     app.state.settings = app.state.settings.model_copy(
         update={
             "device_read_token": SecretStr("read"),
@@ -74,18 +80,19 @@ async def test_model_settings_requires_write_token(
             "/api/v1/model-settings/test", json=payload, headers={"Authorization": "Bearer read"}
         )
     ).status_code == 403
-    assert not app.state.model_settings_path.exists()
+    assert not path.exists()
+    assert not (await client.get("/api/v1/model-settings", headers={"Authorization": "Bearer read"})).json()[
+        "key_configured"
+    ]
 
 
 async def test_model_catalog_uses_saved_key_and_returns_provider_ids(
     app: FastAPI, client: httpx.AsyncClient, monkeypatch
 ) -> None:
-    app.state.settings = app.state.settings.model_copy(
-        update={
-            "llm_api_key": SecretStr("test-key"),
-            "llm_base_url": BAILIAN_URL,
-        }
+    saved = await client.put(
+        "/api/v1/model-settings", json={"api_key": "test-key", "chat_model": "qwen-plus"}
     )
+    assert saved.status_code == 200
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/compatible-mode/v1/models"
@@ -123,7 +130,7 @@ async def test_model_connection_check_is_explicit_and_does_not_save(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    app.state.model_settings_path = tmp_path / ".env.model"
+    path = tmp_path / ".env.model"
     requests = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -187,4 +194,24 @@ async def test_model_connection_check_is_explicit_and_does_not_save(
     assert body["chat"]["ok"] and body["chat"]["tokens"] == 20
     assert body["embedding"]["ok"] and body["embedding"]["dimensions"] == 1024
     assert len(requests) == 2 and "test-key" not in result.text
-    assert not app.state.model_settings_path.exists()
+    assert not path.exists()
+
+
+async def test_model_session_expires_and_never_inherits_global_key(app, client, monkeypatch):
+    monkeypatch.setattr("zhivai.core.model_settings.SESSION_TTL", 0.01)
+    app.state.settings = app.state.settings.model_copy(
+        update={
+            "llm_api_key": SecretStr("global-key"),
+            "llm_base_url": BAILIAN_URL,
+        }
+    )
+    assert not (await client.get("/api/v1/model-settings")).json()["key_configured"]
+    assert (
+        await client.put("/api/v1/model-settings", json={"api_key": "session-key", "chat_model": "qwen-plus"})
+    ).status_code == 200
+    await asyncio.sleep(0.05)
+    assert not (await client.get("/api/v1/model-settings")).json()["key_configured"]
+    assert not app.state.model_sessions.entries
+    assert (
+        await client.post("/api/v1/model-settings/models", json={"use_saved_key": True})
+    ).status_code == 400

@@ -106,3 +106,23 @@ export interface DeviceTelemetry {
 }
 
 export const sourceNames = { manual: '手工台账', simulated: '模拟设备', metropt: 'MetroPT-3 历史', uconn: 'UConn 历史' } as const
+
+export interface DeviceDiagnosis {
+  schema_version: 1
+  mode: 'json_schema' | 'json_object' | 'prompt' | 'manual_review'
+  report: {
+    device_code: string
+    severity: 'low' | 'medium' | 'high' | 'unknown'
+    probable_cause: string | null
+    confidence: number
+    evidence_ids: string[]
+    next_action: string
+  }
+  work_order: {
+    device_code: string
+    title: string
+    priority: 'low' | 'medium' | 'high'
+    description: string
+  }
+  evidence: Record<string, DeviceTelemetry['points'][number]>
+}

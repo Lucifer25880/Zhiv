@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 2 / p2-11 Function Calling**。新增只读运维问答 API 与工具调用循环。
+> 当前进度：**阶段 2 / p2-12 Structured Output**。设备详情支持结构化诊断与工单草稿。
 
 ---
 
@@ -407,3 +407,10 @@ uv run python scripts/import_device_data.py --simulate --metropt data/metropt.zi
 如只取得 MetroPT-3 的真实 CSV 子集，可用其 CSV 路径替代压缩包；导入范围以实际 CSV 为准。重复导入同一历史设备会在单个数据库事务中刷新其统计记录；模拟设备已存在时保留其状态。
 
 设备列表显示数据来源，设备详情显示最近采样窗口。`GET /api/v1/devices/{id}/telemetry` 支持 `hours`、MetroPT-3 的 `end` 和 UConn 的 `elapsed_hour` 查询。运维问答支持搜索设备、查询历史/模拟读数以及按明确指令启停模拟设备，写操作使用既有写权限校验。历史数据设备的状态保持未知。
+
+
+## 结构化设备诊断（P2-12）
+
+配置对话模型后，在设备详情展开 **诊断与工单草稿**，可选填现场观察。接口 `POST /api/v1/devices/{id}/diagnosis` 使用最近两个监测小时或当前模拟读数，返回版本化的诊断、引用证据和待人工确认的工单草稿。草稿不会创建工单。
+
+模型输出优先使用 JSON Schema，接口明确拒绝该格式时依次降级到 JSON Object 和提示词 JSON。所有路径均执行 Pydantic 校验和设备编号、证据编号核对。校验失败最多修复两次，截断或无法验证时返回人工复核草稿。

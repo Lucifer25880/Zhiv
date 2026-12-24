@@ -4,11 +4,16 @@ from datetime import datetime
 from hashlib import sha256
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Path, Query, Response
+from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
+from openai import APIError, AsyncOpenAI
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from zhivai.api.deps import get_device_service, require_read, require_write
+from zhivai.core.exceptions import ServiceUnavailable
+from zhivai.core.model_settings import ModelConfigurations
 from zhivai.schemas.device import DeviceCreate, DeviceListOut, DeviceRead, DeviceUpdate
 from zhivai.services.device_service import DeviceService
+from zhivai.services.diagnosis import DiagnosisResult, diagnose_device
 from zhivai.services.telemetry import read_telemetry
 
 router = APIRouter(prefix="/devices", tags=["devices"])
@@ -82,3 +87,34 @@ async def device_telemetry(
 ) -> dict[str, object]:
     device = await service.get(device_id)
     return await read_telemetry(service.session, device, hours, end, elapsed_hour)
+
+
+class DiagnosisInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    observation: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] = ""
+
+
+@router.post("/{device_id}/diagnosis", dependencies=[Depends(require_read)])
+async def device_diagnosis(
+    device_id: DeviceId,
+    payload: DiagnosisInput,
+    request: Request,
+    service: ServiceDep,
+) -> DiagnosisResult:
+    device = await service.get(device_id)
+    telemetry = await read_telemetry(service.session, device, hours=2)
+    await service.session.rollback()
+    settings = await ModelConfigurations(request).get()
+    if not settings.llm_api_key or not settings.llm_model or not settings.llm_base_url:
+        raise ServiceUnavailable("请先配置对话模型")
+    try:
+        async with AsyncOpenAI(
+            api_key=settings.llm_api_key.get_secret_value(),
+            base_url=settings.llm_base_url,
+            timeout=20,
+            max_retries=0,
+        ) as client:
+            return await diagnose_device(client, settings.llm_model, device, telemetry, payload.observation)
+    except APIError as exc:
+        raise ServiceUnavailable("诊断模型调用失败") from exc

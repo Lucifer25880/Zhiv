@@ -2,9 +2,9 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { X, LoaderCircle, Trash2 } from '@lucide/vue'
 import { statusNames, sourceNames } from './types'
-import { createApi } from './api'
+import { ApiError, createApi } from './api'
 import { useSession } from './session'
-import type { Device, DeviceInput, DeviceTelemetry } from './types'
+import type { Device, DeviceDiagnosis, DeviceInput, DeviceTelemetry } from './types'
 
 const props = defineProps<{
   mode: 'create' | 'edit' | 'detail' | 'delete' | null
@@ -23,6 +23,29 @@ const dialog = ref<HTMLDialogElement | null>(null)
 const api = createApi(() => useSession().token)
 const telemetry = ref<DeviceTelemetry | null>(null)
 const telemetryError = ref('')
+const observation = ref('')
+const diagnosis = ref<DeviceDiagnosis | null>(null)
+const diagnosisLoading = ref(false)
+const diagnosisError = ref('')
+const severityNames = { low: '低', medium: '中', high: '高', unknown: '待复核' }
+let diagnosisController: AbortController | undefined
+
+async function runDiagnosis(id: number) {
+  const controller = new AbortController()
+  diagnosisController = controller
+  diagnosisLoading.value = true
+  diagnosisError.value = ''
+  diagnosis.value = null
+  try {
+    diagnosis.value = await api.diagnose(id, observation.value.trim(), controller.signal)
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      diagnosisError.value = error instanceof ApiError ? error.message : '诊断请求失败'
+    }
+  } finally {
+    if (diagnosisController === controller) diagnosisLoading.value = false
+  }
+}
 const selectedMetric = ref('')
 const metricNames = computed(() => [...new Set(telemetry.value?.points.flatMap(point => Object.keys(point.metrics)) ?? [])])
 const metricPoints = computed(() => telemetry.value?.points.flatMap(point => {
@@ -44,6 +67,11 @@ const titles = { create: '新增设备', edit: '编辑设备', detail: '设备�
 const title = computed(() => props.mode ? titles[props.mode] : '')
 
 watch(() => props.mode, async mode => {
+  diagnosisController?.abort()
+  diagnosisLoading.value = false
+  diagnosis.value = null
+  diagnosisError.value = ''
+  observation.value = ''
   telemetryController?.abort()
   if (mode === 'detail' && props.device) void loadTelemetry(props.device.id)
   if (!mode) {
@@ -138,6 +166,24 @@ function dateLabel(value: string) {
             </template>
           </template><p v-else>正在读取监测数据…</p>
         </section>
+        <details class="telemetry-history">
+          <summary>诊断与工单草稿</summary>
+          <label class="field"><span>现场观察（可选）</span><input v-model="observation" maxlength="1000" :disabled="diagnosisLoading" placeholder="例如振动增大或出现异响"/></label>
+          <button class="button button-secondary diagnosis-button" :disabled="diagnosisLoading" @click="runDiagnosis(device.id)">{{ diagnosisLoading ? '诊断中…' : '生成诊断' }}</button>
+          <p v-if="diagnosisError" class="result-bad" role="alert">{{ diagnosisError }} <a href="#models" @click="emit('close')">模型配置</a></p>
+          <section v-if="diagnosis" class="diagnosis-result" aria-live="polite">
+            <strong>风险等级 · {{ severityNames[diagnosis.report.severity] }}</strong>
+            <p>{{ diagnosis.report.probable_cause || '现有资料不足以确认故障原因。' }}</p>
+            <p>{{ diagnosis.report.next_action }}</p>
+            <ul v-if="diagnosis.report.evidence_ids.length">
+              <li v-for="id in diagnosis.report.evidence_ids" :key="id">
+                {{ id }} · {{ diagnosis.evidence[id]?.observed_at ?? `相对时间 ${diagnosis.evidence[id]?.elapsed_hour} 小时` }}
+              </li>
+            </ul>
+            <strong>工单草稿 · {{ diagnosis.work_order.title }}</strong>
+            <p>{{ diagnosis.work_order.description }}</p>
+          </section>
+        </details>
         <footer class="dialog-footer"><button class="button button-secondary" @click="emit('close')">返回列表</button><button class="button button-primary" @click="emit('edit')">编辑设备</button></footer>
       </template>
 

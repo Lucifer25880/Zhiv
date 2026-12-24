@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowUp, ArrowUpRight, Activity, Bot, CheckCircle2, CircleAlert, Cpu, LoaderCircle, MessageSquare, Plus, Wrench, Search, BookOpen, MapPin } from '@lucide/vue'
+import { ArrowUp, ArrowUpRight, Activity, Bot, CheckCircle2, CircleAlert, Cpu, LoaderCircle, MessageSquare, Plus, Wrench, Search, BookOpen, MapPin, Trash2 } from '@lucide/vue'
 import { createApi } from './api'
 import { useChatHistory } from './chatHistory'
 import { useSession } from './session'
@@ -11,6 +11,24 @@ const api = createApi(() => session.token)
 const settings = ref<ModelSettings | null>(null)
 const chat = useChatHistory()
 const transcript = ref<HTMLElement | null>(null)
+const deleteDialog = ref<HTMLDialogElement | null>(null)
+const deleteTarget = ref<{ id: string; title: string } | null>(null)
+const deleting = ref(false)
+
+function askDelete(item: { id: string; title: string }) {
+  deleteTarget.value = item
+  deleteDialog.value?.showModal()
+}
+
+async function confirmDelete() {
+  if (!deleteTarget.value || deleting.value) return
+  deleting.value = true
+  try {
+    await chat.deleteConversation(deleteTarget.value.id)
+    deleteDialog.value?.close()
+  } finally { deleting.value = false }
+}
+
 let poll: ReturnType<typeof setInterval> | undefined
 const examples = [
   { icon: Search, title: '查询真实空压机数据', prompt: '查询 ZH-M-000001 最近6小时历史监测数据并分析' },
@@ -45,22 +63,25 @@ function formatTime(value: number) {
 
 <template>
   <section class="chat-page">
-    <div class="page-heading"><div><h1>运维问答</h1><p>查询设备状态与运维知识。</p></div></div>
     <div class="chat-layout">
       <aside class="registry chat-history" aria-label="问答历史">
         <div class="chat-history-header"><button class="button button-primary new-chat-button" :disabled="chat.loading" @click="chat.newConversation()"><Plus :size="18"/>新问答</button><h2>问答历史</h2></div>
         <div v-if="chat.historyError" class="model-feedback model-error" role="alert">{{ chat.historyError }}<button class="text-button" @click="chat.refresh(true)">重试</button></div>
         <div class="chat-history-list">
-          <button v-for="item in chat.history" :key="item.id" type="button" class="chat-history-item" :class="{ 'chat-history-active': item.id === chat.activeId }" :aria-current="item.id === chat.activeId ? 'true' : undefined" @click="chat.select(item.id)">
+          <div v-for="item in chat.history" :key="item.id" class="chat-history-row" :class="{ 'chat-history-active': item.id === chat.activeId }">
+          <button type="button" class="chat-history-item" :aria-current="item.id === chat.activeId ? 'true' : undefined" @click="chat.select(item.id)">
             <MessageSquare :size="15"/><span><strong>{{ item.title }}</strong><small>{{ chat.isPending(item) ? '正在回答…' : formatTime(item.updatedAt) }}</small></span>
             <LoaderCircle v-if="chat.isPending(item)" :size="15" class="spin"/>
           </button>
+          <button type="button" class="icon-button chat-delete" :aria-label="`删除会话 ${item.title}`"
+            title="删除会话" :disabled="chat.loading || chat.isPending(item)" @click="askDelete(item)"><Trash2 :size="15"/></button>
+          </div>
         </div>
       </aside>
       <div class="registry chat-panel">
       <header class="chat-header">
         <div class="model-provider-icon assistant-icon"><Activity :size="23"/></div>
-        <div><strong>ZhivAI 运维助手</strong><small>设备查询 · 知识检索</small></div>
+        <h1>运维问答</h1>
         <a class="chat-model-link" href="#models"><Cpu :size="16"/>{{ settings?.key_configured ? settings.chat_model : '配置模型' }}</a>
       </header>
       <div ref="transcript" class="chat-transcript" aria-live="polite">
@@ -86,7 +107,7 @@ function formatTime(value: number) {
                   <span>{{ call.tool_name }}<small v-if="call.device_code"> · {{ call.device_code }}</small><small v-if="call.error"> · {{ call.error }}</small></span><small>{{ call.elapsed_ms.toFixed(0) }} ms</small>
                 </div>
               </div>
-              <small v-if="turn.result?.step_limit_reached" class="chat-limit">已达到工具调用轮数上限。</small>
+              <small v-if="turn.result?.step_limit_reached" class="chat-limit">本次查询已用完工具调用轮次，回答基于已查到的资料。</small>
               <small v-if="turn.source === 'browser_import'" class="chat-limit">已从旧版浏览器历史导入</small>
             </div>
           </div>
@@ -97,5 +118,15 @@ function formatTime(value: number) {
         <div class="composer-footer"><span>Enter 发送 · Shift + Enter 换行</span><button type="submit" class="button button-primary send-button" aria-label="发送" :disabled="chat.busy || chat.loading || !chat.draft.trim()"><ArrowUp :size="20"/></button></div></div></form>
       </div>
     </div>
+    <dialog ref="deleteDialog" class="dialog" aria-labelledby="delete-chat-title" @cancel="deleting && $event.preventDefault()">
+      <div class="dialog-body">
+        <header class="dialog-header"><h2 id="delete-chat-title">删除会话</h2></header>
+        <p>删除「{{ deleteTarget?.title }}」及其中的全部问答？</p>
+        <footer class="dialog-footer">
+          <button class="button button-secondary" type="button" autofocus :disabled="deleting" @click="deleteDialog?.close()">取消</button>
+          <button class="button button-danger" type="button" :disabled="deleting" @click="confirmDelete">{{ deleting ? '正在删除…' : '删除会话' }}</button>
+        </footer>
+      </div>
+    </dialog>
   </section>
 </template>

@@ -15,7 +15,7 @@ from zhivai.llm.tool_contracts import ToolCall, ToolDefinition, ToolTurn
 from zhivai.services.chat import chat_with_tools
 from zhivai.services.retrieval.service import RetrievalService
 from zhivai.services.retrieval.store import FlatVectorStore
-from zhivai.services.tools.device_status import DeviceStatusArgs
+from zhivai.services.tools.device_status import DeviceStatusArgs, device_count_tool
 from zhivai.services.tools.knowledge import knowledge_tool
 from zhivai.services.tools.registry import ToolRegistry, bind_tool
 
@@ -176,6 +176,7 @@ async def test_chat_api_real_device_query_and_tool_feedback(
                 "search_knowledge",
                 "get_device_telemetry",
                 "find_devices",
+                "count_devices_by_status",
                 "control_simulated_device",
             }
             message = {
@@ -248,3 +249,25 @@ async def test_chat_auth_and_model_not_configured(app: FastAPI, client: httpx.As
             "/api/v1/chat", json={"message": "查设备"}, headers={"Authorization": "Bearer read-token"}
         )
     ).status_code == 503
+
+
+async def test_device_count_is_not_limited_to_the_search_page(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    for number in range(12):
+        response = await client.post(
+            "/api/v1/devices",
+            json={
+                "code": f"ZH-C-{number:06d}",
+                "name": "水泵",
+                "workshop": "泵站",
+                "status": "online",
+            },
+        )
+        assert response.status_code == 201
+    assert (await client.delete(f"/api/v1/devices/{response.json()['id']}")).status_code == 204
+    registry = ToolRegistry([device_count_tool(app.state.session_factory)])
+    result, summary = await registry.run(ToolCall("count", "count_devices_by_status", '{"workshop":"泵站"}'))
+    assert summary.ok
+    counts = json.loads(result.content)["data"]
+    assert counts["total"] == 11 and counts["counts"] == {"online": 11, "offline": 0, "unknown": 0}

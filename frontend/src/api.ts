@@ -59,6 +59,7 @@ export function createApi(token: () => string) {
       return request<ChatResult>('/chat', { method: 'POST', body: JSON.stringify({ message, conversation_id, turn_id }) })
     },
     conversations() { return request<ChatConversationRecord[]>('/chat/conversations') },
+    deleteConversation(id: string) { return request<void>(`/chat/conversations/${id}`, { method: 'DELETE' }) },
     createConversation(id: string) { return request<void>(`/chat/conversations/${id}`, { method: 'PUT' }) },
     importConversations(conversations: ImportedConversation[]) {
       return request<void>('/chat/conversations/import', { method: 'POST', body: JSON.stringify({ conversations }) })

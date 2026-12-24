@@ -5,7 +5,8 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from zhivai.schemas.device import DeviceCode
+from zhivai.repositories.device import DeviceRepository
+from zhivai.schemas.device import DeviceCode, Workshop
 from zhivai.services.device_cache import DeviceCache
 from zhivai.services.device_service import DeviceService
 from zhivai.services.tools.registry import ToolSpec, bind_tool
@@ -65,4 +66,29 @@ def device_search_tool(factory: async_sessionmaker[AsyncSession], cache: DeviceC
 
     return bind_tool(
         "find_devices", "按设备名称或编号搜索台账，返回最多10台设备及其来源。", DeviceSearchArgs, find
+    )
+
+
+class DeviceCountArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    workshop: Workshop | None = None
+
+
+def device_count_tool(factory: async_sessionmaker[AsyncSession]) -> ToolSpec:
+    async def count(args: DeviceCountArgs) -> dict[str, object]:
+        async with factory() as session:
+            counts = await DeviceRepository(session).count_by_status(args.workshop)
+        return {
+            "counts": counts,
+            "total": sum(counts.values()),
+            "workshop": args.workshop,
+            "source": "设备台账",
+        }
+
+    return bind_tool(
+        "count_devices_by_status",
+        "统计设备台账的设备总数及在线、离线、未知数量；可按完整车间名筛选。回答数量问题时优先使用。",
+        DeviceCountArgs,
+        count,
     )

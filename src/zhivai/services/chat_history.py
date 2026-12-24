@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -122,6 +122,28 @@ class ChatHistory:
             await self.session.rollback()
             if await self._conversation(conversation_id) is None:
                 raise ConversationNotFound() from exc
+
+    async def remove(self, conversation_id: str) -> None:
+        conversation = await self._conversation(conversation_id, lock=True)
+        if conversation is None:
+            raise ConversationNotFound()
+        pending = await self.session.scalar(
+            select(ChatTurnRecord.id)
+            .where(
+                ChatTurnRecord.conversation_id == conversation_id,
+                ChatTurnRecord.status == "pending",
+                ChatTurnRecord.updated_at >= utc_time() - timedelta(minutes=10),
+            )
+            .limit(1)
+        )
+        if pending is not None:
+            raise TurnConflict("请等待当前回答完成后再删除。")
+        # Explicitly clear child records on SQLite connections without foreign-key enforcement.
+        await self.session.execute(
+            delete(ChatTurnRecord).where(ChatTurnRecord.conversation_id == conversation_id)
+        )
+        await self.session.delete(conversation)
+        await self.session.commit()
 
     async def begin(self, conversation_id: str, turn_id: str, question: str) -> ChatResult | None:
         conversation = await self._conversation(conversation_id, lock=True)

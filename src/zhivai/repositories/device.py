@@ -1,6 +1,6 @@
 """查询及持久化设备记录。"""
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from zhivai.db.models import Device
@@ -33,6 +33,16 @@ class DeviceRepository:
         if workshop is not None:
             query = query.where(Device.workshop == workshop)
         return list((await self.session.scalars(query.order_by(Device.id).limit(limit + 1))).all())
+
+    async def count_by_status(self, workshop: str | None) -> dict[str, int]:
+        query = select(Device.status, func.count()).where(Device.deleted_at.is_(None))
+        if workshop is not None:
+            query = query.where(Device.workshop == workshop)
+        counts = {"online": 0, "offline": 0, "unknown": 0}
+        counts.update(
+            (status, count) for status, count in await self.session.execute(query.group_by(Device.status))
+        )
+        return counts
 
     async def add(self, device: Device) -> None:
         self.session.add(device)

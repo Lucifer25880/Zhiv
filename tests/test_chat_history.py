@@ -5,7 +5,9 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from pydantic import SecretStr
+from sqlalchemy import func, select
 
+from zhivai.db.models import ChatTurnRecord
 from zhivai.services.chat import ChatResult
 from zhivai.services.tools.registry import ToolExecution
 
@@ -46,6 +48,7 @@ async def test_history_persists_pending_and_completed_turns(
         pending = (await client.get("/api/v1/chat/conversations")).json()
         assert pending[0]["turns"][0]["status"] == "pending"
         assert (await client.post("/api/v1/chat", json=payload)).status_code == 409
+        assert (await client.delete(f"/api/v1/chat/conversations/{CONVERSATION}")).status_code == 409
     finally:
         release.set()
     assert (await task).status_code == 200
@@ -100,3 +103,32 @@ async def test_history_owner_and_import_idempotency(
     assert denied.status_code == 404
     model.assert_not_awaited()
     assert (await client.get("/api/v1/health/ready")).json()["auth_required"] is True
+
+
+async def test_delete_conversation_checks_owner_and_removes_turns(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    app.state.settings = app.state.settings.model_copy(
+        update={"device_read_token": SecretStr("reader"), "device_write_token": SecretStr("writer")}
+    )
+    reader = {"Authorization": "Bearer reader"}
+    writer = {"Authorization": "Bearer writer"}
+    path = f"/api/v1/chat/conversations/{CONVERSATION}"
+    imported = {
+        "conversations": [
+            {
+                "id": CONVERSATION,
+                "title": "旧会话",
+                "updated_at": "2026-12-23T00:00:00Z",
+                "turns": [{"question": "设备状态？", "error": "已中断"}],
+            }
+        ]
+    }
+    assert (
+        await client.post("/api/v1/chat/conversations/import", json=imported, headers=reader)
+    ).status_code == 204
+    assert (await client.delete(path, headers=writer)).status_code == 404
+    assert (await client.delete(path, headers=reader)).status_code == 204
+    assert (await client.get("/api/v1/chat/conversations", headers=reader)).json() == []
+    async with app.state.session_factory() as db:
+        assert await db.scalar(select(func.count()).select_from(ChatTurnRecord)) == 0

@@ -223,7 +223,7 @@ onBeforeUnmount(() => {
         <ModelSettings v-if="modelPage" />
         <ChatPage v-else-if="chatPage" />
         <template v-else>
-        <section class="page-heading"><div><h1>设备管理</h1><p>管理现场设备、车间与运行状态。</p></div><button class="button button-primary add-button" @click="openCreate"><Plus :size="18" />新增设备</button></section>
+        <section class="page-heading device-heading"><h1>设备管理</h1><button class="button button-primary add-button" @click="openCreate"><Plus :size="18" />新增设备</button></section>
 
         <section v-if="!listError" class="summary" aria-label="当前页设备状态">
           <article class="summary-item total">

@@ -22,7 +22,7 @@ from zhivai.services.chat_history import ChatHistory, ChatId, ConversationView, 
 from zhivai.services.device_cache import DeviceCache
 from zhivai.services.retrieval.service import RetrievalService
 from zhivai.services.retrieval.store import FlatVectorStore
-from zhivai.services.tools.device_status import device_search_tool, device_status_tool
+from zhivai.services.tools.device_status import device_count_tool, device_search_tool, device_status_tool
 from zhivai.services.tools.knowledge import knowledge_tool
 from zhivai.services.tools.registry import ToolRegistry
 from zhivai.services.tools.telemetry import simulation_tool, telemetry_tool
@@ -66,6 +66,12 @@ async def list_conversations(request: Request) -> list[ConversationView]:
 async def create_conversation(conversation_id: ChatId, request: Request) -> None:
     async with _factory(request)() as session:
         await ChatHistory(session, _owner(request)).create(conversation_id)
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204, dependencies=[Depends(require_read)])
+async def delete_conversation(conversation_id: ChatId, request: Request) -> None:
+    async with _factory(request)() as session:
+        await ChatHistory(session, _owner(request)).remove(conversation_id)
 
 
 @router.post("/conversations/import", status_code=204, dependencies=[Depends(require_read)])
@@ -155,6 +161,7 @@ async def _answer(message: str, request: Request) -> ChatResult:
                 [
                     device_status_tool(factory, cache),
                     device_search_tool(factory, cache),
+                    device_count_tool(factory),
                     knowledge_tool(retrieval),
                     telemetry_tool(factory, cache),
                     simulation_tool(factory, cache, authorize_write),

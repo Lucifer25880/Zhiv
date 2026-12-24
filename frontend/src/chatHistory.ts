@@ -17,6 +17,7 @@ interface HistoryState {
   conversations: Conversation[]
   loading: boolean
   creating: boolean
+  deleting: boolean
   inFlight: number
   error: string
 }
@@ -66,7 +67,7 @@ export const useChatHistory = defineStore('chatHistory', () => {
   const history = computed(() => [...(current.value?.conversations ?? [])].sort((a, b) => b.updatedAt - a.updatedAt))
   const isPending = (item: Conversation) => item.turns.some(turn => turn.status === 'pending')
   const busy = computed(() => active.value ? isPending(active.value) : false)
-  const loading = computed(() => current.value?.loading || current.value?.creating || false)
+  const loading = computed(() => current.value?.loading || current.value?.creating || current.value?.deleting || false)
   const historyError = computed(() => current.value?.error ?? '')
   const draft = computed({
     get: () => active.value?.draft ?? '',
@@ -79,7 +80,7 @@ export const useChatHistory = defineStore('chatHistory', () => {
 
   async function newConversation() {
     const state = current.value
-    if (!state || state.creating || state.loading) return
+    if (!state || state.creating || state.loading || state.deleting) return
     if (active.value && !active.value.turns.length && !active.value.draft.trim()) return
     const token = scope.value
     const id = uniqueId()
@@ -93,10 +94,31 @@ export const useChatHistory = defineStore('chatHistory', () => {
     finally { state.creating = false }
   }
 
+  async function deleteConversation(id: string) {
+    const state = current.value
+    const token = scope.value
+    const conversation = state?.conversations.find(item => item.id === id)
+    if (!state || !conversation || loading.value || isPending(conversation)) return false
+    state.deleting = true
+    state.error = ''
+    try {
+      await createApi(() => token).deleteConversation(id)
+      state.conversations = state.conversations.filter(item => item.id !== id)
+      if (state.activeId === id) {
+        state.activeId = [...state.conversations].sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id ?? null
+      }
+    } catch (error) {
+      state.error = errorText(error)
+      return false
+    } finally { state.deleting = false }
+    if (scope.value === token && !state.activeId) await newConversation()
+    return true
+  }
+
   async function refresh(importOld = false) {
     const token = scope.value
     const state = current.value
-    if (!state || state.loading || state.inFlight || state.creating) return
+    if (!state || state.loading || state.inFlight || state.creating || state.deleting) return
     state.loading = true
     state.error = ''
     try {
@@ -112,7 +134,7 @@ export const useChatHistory = defineStore('chatHistory', () => {
 
   watch(() => session.token, async token => {
     scope.value = token
-    if (!scopes.has(token)) scopes.set(token, { activeId: null, conversations: [], loading: false, creating: false, inFlight: 0, error: '' })
+    if (!scopes.has(token)) scopes.set(token, { activeId: null, conversations: [], loading: false, creating: false, deleting: false, inFlight: 0, error: '' })
     await refresh(true)
   }, { immediate: true })
 
@@ -121,7 +143,7 @@ export const useChatHistory = defineStore('chatHistory', () => {
     const state = current.value
     const token = scope.value
     const message = conversation?.draft.trim()
-    if (!state || !conversation || !message || isPending(conversation) || state.loading) return
+    if (!state || !conversation || !message || isPending(conversation) || state.loading || state.deleting) return
     const turnId = uniqueId()
     const turn: ChatTurnRecord = { id: turnId, question: message, status: 'pending', result: null, error: null, source: 'server' }
     conversation.turns.push(turn)
@@ -143,5 +165,5 @@ export const useChatHistory = defineStore('chatHistory', () => {
     }
   }
 
-  return { active, activeId, history, busy, draft, loading, historyError, isPending, select, newConversation, send, refresh }
+  return { active, activeId, history, busy, draft, loading, historyError, isPending, select, newConversation, deleteConversation, send, refresh }
 })

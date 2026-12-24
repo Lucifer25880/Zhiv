@@ -1,4 +1,4 @@
-import type { ChatConversationRecord, ChatResult, Device, DeviceInput, DevicePage, DeviceQuery, Health, ImportedConversation, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput } from './types'
+import type { ChatConversationRecord, ChatResult, Device, DeviceInput, DevicePage, DeviceQuery, DeviceTelemetry, Health, ImportedConversation, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput } from './types'
 
 interface ErrorBody {
   code?: string
@@ -38,10 +38,11 @@ export function createApi(token: () => string) {
       return request<DevicePage>(`/devices?${params}`, { signal })
     },
     get(id: number, signal?: AbortSignal) { return request<Device>(`/devices/${id}`, { signal }) },
+    telemetry(id: number, signal?: AbortSignal) { return request<DeviceTelemetry>(`/devices/${id}/telemetry`, { signal }) },
     create(payload: DeviceInput) {
       return request<Device>('/devices', { method: 'POST', body: JSON.stringify(payload) })
     },
-    update(id: number, payload: Omit<DeviceInput, 'code'>) {
+    update(id: number, payload: Omit<DeviceInput, 'code' | 'source'>) {
       return request<Device>(`/devices/${id}`, { method: 'PATCH', body: JSON.stringify(payload) })
     },
     remove(id: number) { return request<void>(`/devices/${id}`, { method: 'DELETE' }) },

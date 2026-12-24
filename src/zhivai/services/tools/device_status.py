@@ -1,6 +1,8 @@
 """只读设备台账查询工具。"""
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from zhivai.schemas.device import DeviceCode
@@ -25,7 +27,8 @@ def device_status_tool(factory: async_sessionmaker[AsyncSession], cache: DeviceC
             "workshop": device.workshop,
             "status": device.status.value,
             "updated_at": device.updated_at.isoformat(),
-            "source": "设备台账",
+            "source": device.source,
+            "source_ref": device.source_ref,
         }
 
     return bind_tool(
@@ -33,4 +36,33 @@ def device_status_tool(factory: async_sessionmaker[AsyncSession], cache: DeviceC
         "按完整编号查询设备台账状态和更新时间；不提供实时传感器数值。",
         DeviceStatusArgs,
         get_status,
+    )
+
+
+class DeviceSearchArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
+
+
+def device_search_tool(factory: async_sessionmaker[AsyncSession], cache: DeviceCache) -> ToolSpec:
+    async def find(args: DeviceSearchArgs) -> dict[str, object]:
+        async with factory() as session:
+            page = await DeviceService(session, cache).list(
+                limit=10, cursor=None, q=args.query, workshop=None
+            )
+        return {
+            "items": [
+                {
+                    "device_code": item.code,
+                    "name": item.name,
+                    "source": item.source,
+                    "status": item.status.value,
+                }
+                for item in page.items
+            ],
+            "has_more": page.has_more,
+        }
+
+    return bind_tool(
+        "find_devices", "按设备名称或编号搜索台账，返回最多10台设备及其来源。", DeviceSearchArgs, find
     )

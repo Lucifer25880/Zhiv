@@ -1,5 +1,6 @@
 """设备 API。"""
 
+from datetime import datetime
 from hashlib import sha256
 from typing import Annotated
 
@@ -8,6 +9,7 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Response
 from zhivai.api.deps import get_device_service, require_read, require_write
 from zhivai.schemas.device import DeviceCreate, DeviceListOut, DeviceRead, DeviceUpdate
 from zhivai.services.device_service import DeviceService
+from zhivai.services.telemetry import read_telemetry
 
 router = APIRouter(prefix="/devices", tags=["devices"])
 ServiceDep = Annotated[DeviceService, Depends(get_device_service)]
@@ -68,3 +70,15 @@ async def delete_device(device_id: DeviceId, service: ServiceDep) -> Response:
 
 def _etag(device: DeviceRead) -> str:
     return f'"{sha256(device.model_dump_json().encode()).hexdigest()}"'
+
+
+@router.get("/{device_id}/telemetry", dependencies=[Depends(require_read)])
+async def device_telemetry(
+    device_id: DeviceId,
+    service: ServiceDep,
+    hours: Annotated[int, Query(ge=1, le=24)] = 24,
+    end: datetime | None = None,
+    elapsed_hour: Annotated[int | None, Query(ge=0, le=10000000)] = None,
+) -> dict[str, object]:
+    device = await service.get(device_id)
+    return await read_telemetry(service.session, device, hours, end, elapsed_hour)

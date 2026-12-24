@@ -1,4 +1,4 @@
-"""受限的只读工具循环及工具执行摘要。"""
+"""受限工具循环及工具执行摘要。"""
 
 import asyncio
 
@@ -40,7 +40,10 @@ async def chat_with_tools(
 ) -> ChatResult:
     if max_steps < 0 or max_calls_per_step < 1 or max_tokens < 1 or not question.strip():
         raise ValueError("聊天步数、工具数、输出预算或输入无效")
-    messages: list[ToolMessage] = [Message("system", system_prompt("tool_chat")), Message("user", question)]
+    messages: list[ToolMessage] = [
+        Message("system", system_prompt("tool_chat", 2)),
+        Message("user", question),
+    ]
     executions: list[ToolExecution] = []
     seen: set[str] = set()
     for _ in range(max_steps):

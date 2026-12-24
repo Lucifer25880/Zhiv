@@ -40,6 +40,8 @@ class Device(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(64))
     workshop: Mapped[str] = mapped_column(String(32))
     status: Mapped[str] = mapped_column(String(16), server_default="offline")
+    source: Mapped[str] = mapped_column(String(16), server_default="manual")
+    source_ref: Mapped[str | None] = mapped_column(String(255))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime)
     work_orders: Mapped[list["WorkOrder"]] = relationship(back_populates="device", lazy="raise")
     tags: Mapped[list["Tag"]] = relationship(secondary="device_tag", back_populates="devices", lazy="raise")
@@ -110,3 +112,12 @@ class ModelConfiguration(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     api_key: Mapped[str] = mapped_column(String(512))
     chat_model: Mapped[str] = mapped_column(String(160))
+
+
+class DeviceTelemetry(Base):
+    __tablename__ = "device_telemetry"
+
+    device_id: Mapped[int] = mapped_column(ForeignKey("device.id", ondelete="CASCADE"), primary_key=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime, primary_key=True)
+    samples: Mapped[int] = mapped_column()
+    metrics: Mapped[dict[str, dict[str, float]]] = mapped_column(JSON)

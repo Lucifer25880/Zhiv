@@ -3,7 +3,7 @@
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from zhivai.core.exceptions import DeviceCodeDuplicated, DeviceNotFound
+from zhivai.core.exceptions import DeviceCodeDuplicated, DeviceNotFound, PermissionDenied
 from zhivai.db.models import Device, utc_time
 from zhivai.repositories.device import DeviceRepository
 from zhivai.schemas.device import DeviceCreate, DeviceListOut, DeviceRead, DeviceUpdate
@@ -51,7 +51,11 @@ class DeviceService:
 
     async def create(self, payload: DeviceCreate) -> DeviceRead:
         device = Device(
-            code=payload.code, name=payload.name, workshop=payload.workshop, status=payload.status
+            code=payload.code,
+            name=payload.name,
+            workshop=payload.workshop,
+            status=payload.status,
+            source=payload.source,
         )
         try:
             async with self.session.begin():
@@ -74,6 +78,8 @@ class DeviceService:
                 if payload.workshop is not None:
                     device.workshop = payload.workshop
                 if payload.status is not None:
+                    if device.source in {"metropt", "uconn"} and payload.status != device.status:
+                        raise PermissionDenied("历史监测设备没有实时控制接口")
                     device.status = payload.status
                 await self.session.flush()
                 await self.session.refresh(device)

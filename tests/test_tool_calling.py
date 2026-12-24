@@ -174,6 +174,9 @@ async def test_chat_api_real_device_query_and_tool_feedback(
             assert {tool["function"]["name"] for tool in payload["tools"]} == {
                 "get_device_status",
                 "search_knowledge",
+                "get_device_telemetry",
+                "find_devices",
+                "control_simulated_device",
             }
             message = {
                 "role": "assistant",

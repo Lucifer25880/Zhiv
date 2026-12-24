@@ -377,10 +377,33 @@ uv run python scripts/bench_retrieval.py --size 20000 200000 --output evals/retr
 
 工具参数由 Pydantic 校验，工具执行失败或超时会返回结构化错误，按调用 ID 将结果回填给模型。每个工具使用独立数据库会话；每轮最多执行 8 次工具调用，最多 3 轮，耗尽后强制模型结束工具调用。API 响应包含最终答案、工具执行摘要及步数限制状态，日志记录工具名称、设备编号、执行结果和耗时。
 
-知识检索需要配置 Embedding 服务，当前演示知识库仅有三个说明性片段；真实文档入库在阶段 3 实现。设备台账不包含实时传感器数据。流式工具调用适配器可按 index 拼装交错碎片，本节 HTTP 问答接口返回完整 JSON。
+知识检索需要配置 Embedding 服务，当前演示知识库仅有三个说明性片段；真实文档入库在阶段 3 实现。设备监测工具可查询已导入的历史传感器数据和模拟设备当前生成的读数。流式工具调用适配器可按 index 拼装交错碎片，本节 HTTP 问答接口返回完整 JSON。
 
 ## 下一节
 
 **阶段 2 / p2-12 Structured Output**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。
+
+
+## 真实工业监测数据与模拟设备
+
+本地 `data/` 目录存放第三方原始数据，Git 不跟踪原始文件或本地演示数据库。
+
+- **MetroPT-3**（Davari, Veloso, Ribeiro & Gama, 2021，CC BY 4.0）：[UCI 数据集](https://archive.ics.uci.edu/dataset/791/metropt+3+dataset)，真实地铁空压机，导入压力、油温、电流等七路模拟量的每小时统计值。支持原始 ZIP 或 CSV。数据集附带的故障报告在查询中标记为来源资料，实际监测范围由 coverage 返回。
+- **UConn Field Machine Monitoring Dataset**（Mai, Mundiwala & Hu, 2026，CC BY 4.0）：[UConn 数据集](https://digitalcommons.lib.uconn.edu/reil_datasets/7/)，每台设备独立 HDF5。保留设备匿名 ID、设备类型、各节点各通道及原始单位；默认导入每台最近 168 个相对小时的统计值，使用 `--uconn-hours` 扩大范围。相对时间来自设备匿名起点，不对应真实日历日期。
+- **模拟设备**：四台可独立启停的循环水泵、空压机、驱动电机和冷却风机。运行状态保存在数据库，模拟传感器读数按当前状态生成，停止时电流和振动为零。
+
+本地 SQLite 演示导入命令（PowerShell）：
+
+```powershell
+$env:DATABASE_URL = 'sqlite+aiosqlite:///./zhivai-dev.db'
+$env:REDIS_URL = 'disabled'
+$env:PYTHONPATH = 'src'
+uv run alembic upgrade head
+uv run python scripts/import_device_data.py --simulate --metropt data/metropt.zip --uconn data/Dataset.zip
+```
+
+如只取得 MetroPT-3 的真实 CSV 子集，可用其 CSV 路径替代压缩包；导入范围以实际 CSV 为准。重复导入同一历史设备会在单个数据库事务中刷新其统计记录；模拟设备已存在时保留其状态。
+
+设备列表显示数据来源，设备详情显示最近采样窗口。`GET /api/v1/devices/{id}/telemetry` 支持 `hours`、MetroPT-3 的 `end` 和 UConn 的 `elapsed_hour` 查询。运维问答支持搜索设备、查询历史/模拟读数以及按明确指令启停模拟设备，写操作使用既有写权限校验。历史数据设备的状态保持未知。

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { X, LoaderCircle, Trash2 } from '@lucide/vue'
-import { statusNames } from './types'
-import type { Device, DeviceInput } from './types'
+import { statusNames, sourceNames } from './types'
+import { createApi } from './api'
+import { useSession } from './session'
+import type { Device, DeviceInput, DeviceTelemetry } from './types'
 
 const props = defineProps<{
   mode: 'create' | 'edit' | 'detail' | 'delete' | null
@@ -18,16 +20,37 @@ const emit = defineEmits<{
 }>()
 
 const dialog = ref<HTMLDialogElement | null>(null)
-const form = ref<DeviceInput>({ code: '', name: '', workshop: '', status: 'offline' })
+const api = createApi(() => useSession().token)
+const telemetry = ref<DeviceTelemetry | null>(null)
+const telemetryError = ref('')
+const selectedMetric = ref('')
+const metricNames = computed(() => [...new Set(telemetry.value?.points.flatMap(point => Object.keys(point.metrics)) ?? [])])
+const metricPoints = computed(() => telemetry.value?.points.flatMap(point => {
+  const metric = point.metrics[selectedMetric.value]
+  return metric ? [{ ...metric, time: point.observed_at ?? `相对时间 ${point.elapsed_hour} 小时` }] : []
+}) ?? [])
+watch(metricNames, names => { if (!names.includes(selectedMetric.value)) selectedMetric.value = names[0] || '' })
+let telemetryController: AbortController | undefined
+async function loadTelemetry(id: number) {
+  telemetryController?.abort()
+  const controller = new AbortController()
+  telemetryController = controller
+  telemetry.value = null; telemetryError.value = ''
+  try { telemetry.value = await api.telemetry(id, controller.signal) }
+  catch { if (!controller.signal.aborted) telemetryError.value = '监测数据加载失败' }
+}
+const form = ref<DeviceInput>({ code: '', name: '', workshop: '', status: 'offline', source: 'simulated' })
 const titles = { create: '新增设备', edit: '编辑设备', detail: '设备详情', delete: '删除设备' } as const
 const title = computed(() => props.mode ? titles[props.mode] : '')
 
 watch(() => props.mode, async mode => {
+  telemetryController?.abort()
+  if (mode === 'detail' && props.device) void loadTelemetry(props.device.id)
   if (!mode) {
     dialog.value?.close()
     return
   }
-  if (mode === 'create') form.value = { code: '', name: '', workshop: '', status: 'offline' }
+  if (mode === 'create') form.value = { code: '', name: '', workshop: '', status: 'offline', source: 'simulated' }
   if (mode === 'edit' && props.device) {
     const { code, name, workshop, status } = props.device
     form.value = { code, name, workshop, status }
@@ -79,9 +102,10 @@ function dateLabel(value: string) {
             <span>所属车间 <span class="required">*</span></span>
             <input v-model="form.workshop" required maxlength="32" :disabled="busy" placeholder="例如 泵站 A" />
           </label>
+          <label v-if="mode === 'create'" class="field"><span>设备来源</span><select v-model="form.source"><option value="simulated">模拟设备</option><option value="manual">手工台账</option></select></label>
           <label class="field">
             <span>运行状态 <span class="required">*</span></span>
-            <select v-model="form.status" :disabled="busy">
+            <select v-model="form.status" :disabled="busy || (mode === 'edit' && (device?.source === 'metropt' || device?.source === 'uconn'))">
               <option v-for="(label, value) in statusNames" :key="value" :value="value">{{ label }}</option>
             </select>
           </label>
@@ -96,10 +120,24 @@ function dateLabel(value: string) {
         <div class="detail-hero"><strong>{{ device.name }}</strong><code>{{ device.code }}</code></div>
         <dl class="detail-grid">
           <dt>所属车间</dt><dd>{{ device.workshop }}</dd>
+          <dt>数据来源</dt><dd><a v-if="device.source_ref" :href="device.source_ref" target="_blank" rel="noopener noreferrer">{{ sourceNames[device.source] }} ↗</a><span v-else>{{ sourceNames[device.source] }}</span></dd>
           <dt>运行状态</dt><dd><span :class="['status', `status-${device.status}`]"><i></i>{{ statusNames[device.status] }}</span></dd>
           <dt>创建时间</dt><dd>{{ dateLabel(device.created_at) }}</dd>
           <dt>更新时间</dt><dd>{{ dateLabel(device.updated_at) }}</dd>
         </dl>
+        <section class="telemetry-panel">
+          <div class="telemetry-heading"><h3>设备监测</h3><button class="button button-secondary" @click="loadTelemetry(device.id)">刷新</button></div>
+          <p v-if="telemetryError" class="result-bad">{{ telemetryError }}</p>
+          <template v-else-if="telemetry">
+            <p>{{ telemetry.note }}</p>
+            <template v-if="telemetry.points.length">
+              <p>{{ telemetry.points.at(-1)?.observed_at ?? `相对时间 ${telemetry.points.at(-1)?.elapsed_hour} 小时` }} · {{ telemetry.points.at(-1)?.samples }} 个采样</p>
+              <label class="field"><span>监测指标</span><select v-model="selectedMetric"><option v-for="name in metricNames" :key="name" :value="name">{{ name }}</option></select></label>
+              <div v-if="metricPoints.length" class="telemetry-metrics"><div><small>平均值</small><strong>{{ metricPoints.at(-1)?.mean.toFixed(3) }}</strong></div><div><small>采样范围</small><strong>{{ metricPoints.at(-1)?.min.toFixed(3) }} – {{ metricPoints.at(-1)?.max.toFixed(3) }}</strong></div></div>
+              <details v-if="metricPoints.length > 1" class="telemetry-history"><summary>查看最近 {{ metricPoints.length }} 个小时记录</summary><div v-for="point in metricPoints.slice().reverse()" :key="point.time"><span>{{ point.time }}</span><strong>{{ point.mean.toFixed(3) }}</strong></div></details>
+            </template>
+          </template><p v-else>正在读取监测数据…</p>
+        </section>
         <footer class="dialog-footer"><button class="button button-secondary" @click="emit('close')">返回列表</button><button class="button button-primary" @click="emit('edit')">编辑设备</button></footer>
       </template>
 

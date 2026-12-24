@@ -26,6 +26,7 @@ dev = [
   "aiosqlite>=0.21,<1",
   "pytest-cov>=6,<8",
   "pytest-xdist>=3,<4",
+  "h5py>=3.16.0",
 ]
 
 # 这是一个"应用"而不是"库"：不需要被 install 成包。

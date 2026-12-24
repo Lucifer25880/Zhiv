@@ -5,9 +5,12 @@ export interface DeviceInput {
   name: string
   workshop: string
   status: DeviceStatus
+  source?: 'manual' | 'simulated'
 }
 
-export interface Device extends DeviceInput {
+export interface Device extends Omit<DeviceInput, 'source'> {
+  source: 'manual' | 'simulated' | 'metropt' | 'uconn'
+  source_ref: string | null
   id: number
   display_name: string
   created_at: string
@@ -93,3 +96,13 @@ export const statusNames: Record<DeviceStatus, string> = {
   offline: '离线',
   unknown: '未知',
 }
+
+export interface DeviceTelemetry {
+  source: Device['source']
+  source_ref: string | null
+  mode: string
+  note: string
+  points: { observed_at?: string; elapsed_hour?: number; samples: number; metrics: Record<string, { mean: number; min: number; max: number }> }[]
+}
+
+export const sourceNames = { manual: '手工台账', simulated: '模拟设备', metropt: 'MetroPT-3 历史', uconn: 'UConn 历史' } as const

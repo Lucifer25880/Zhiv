@@ -9,7 +9,7 @@ import DeviceDialog from './DeviceDialog.vue'
 import ModelSettings from './ModelSettings.vue'
 import ChatPage from './ChatPage.vue'
 import { useSession } from './session'
-import { statusNames } from './types'
+import { statusNames, sourceNames } from './types'
 import type { Device, DeviceInput, DevicePage, Health } from './types'
 
 const session = useSession()
@@ -186,7 +186,11 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value))
 }
 
-function syncPage() { modelPage.value = window.location.hash === '#models'; chatPage.value = window.location.hash === '#chat' }
+function syncPage() {
+  modelPage.value = window.location.hash === '#models'
+  chatPage.value = window.location.hash === '#chat'
+  if (!modelPage.value && !chatPage.value) void load()
+}
 onMounted(() => { void load(); void refreshHealth(); window.addEventListener('hashchange', syncPage) })
 onBeforeUnmount(() => {
   window.removeEventListener('hashchange', syncPage)
@@ -257,7 +261,7 @@ onBeforeUnmount(() => {
               <thead><tr><th>设备编号 / 名称</th><th>所属车间</th><th>状态</th><th>最后更新</th><th>操作</th></tr></thead>
               <tbody>
                 <tr v-for="device in loading ? [] : items" :key="device.id">
-                  <td data-label="设备"><button class="device-link" @click="openDevice(device, 'detail')"><span class="equipment-icon"><HardDrive :size="19" /></span><span><strong>{{ device.name }}</strong><code>{{ device.code }}</code></span></button></td>
+                  <td data-label="设备"><button class="device-link" @click="openDevice(device, 'detail')"><span class="equipment-icon"><HardDrive :size="19" /></span><span><strong>{{ device.name }}</strong><code>{{ device.code }} · {{ sourceNames[device.source] }}</code></span></button></td>
                   <td data-label="所属车间">{{ device.workshop }}</td>
                   <td data-label="状态"><span :class="['status', `status-${device.status}`]"><i></i>{{ statusNames[device.status] }}</span></td>
                   <td data-label="最后更新" class="date-cell">{{ formatDate(device.updated_at) }}</td>

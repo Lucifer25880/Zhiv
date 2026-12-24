@@ -1,7 +1,7 @@
 """设备接口的输入与输出。"""
 
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field, field_validator
 
@@ -19,6 +19,7 @@ class DeviceCreate(BaseModel):
     name: DeviceName
     workshop: Workshop
     status: DeviceStatus = DeviceStatus.OFFLINE
+    source: Literal["manual", "simulated"] = "manual"
 
 
 class DeviceUpdate(BaseModel):
@@ -44,6 +45,8 @@ class DeviceRead(BaseModel):
     name: str
     workshop: str
     status: DeviceStatus
+    source: Literal["manual", "simulated", "metropt", "uconn"] = "manual"
+    source_ref: str | None = None
     created_at: datetime
     updated_at: datetime
 

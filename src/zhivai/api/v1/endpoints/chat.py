@@ -1,15 +1,16 @@
-"""只读运维问答入口。"""
+"""运维问答与模拟设备控制入口。"""
 
 from contextlib import AsyncExitStack
 from hashlib import sha256
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials
 from openai import APIError, AsyncOpenAI
 from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from zhivai.api.deps import require_read
+from zhivai.api.deps import require_read, require_write
 from zhivai.core.exceptions import ServiceUnavailable
 from zhivai.core.model_settings import ModelConfigurations
 from zhivai.core.settings import Settings
@@ -21,9 +22,10 @@ from zhivai.services.chat_history import ChatHistory, ChatId, ConversationView, 
 from zhivai.services.device_cache import DeviceCache
 from zhivai.services.retrieval.service import RetrievalService
 from zhivai.services.retrieval.store import FlatVectorStore
-from zhivai.services.tools.device_status import device_status_tool
+from zhivai.services.tools.device_status import device_search_tool, device_status_tool
 from zhivai.services.tools.knowledge import knowledge_tool
 from zhivai.services.tools.registry import ToolRegistry
+from zhivai.services.tools.telemetry import simulation_tool, telemetry_tool
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -139,7 +141,25 @@ async def _answer(message: str, request: Request) -> ChatResult:
                     cache_size=settings.embedding_cache_size,
                 )
                 retrieval = RetrievalService(encoder, FlatVectorStore(config))
-            tools = ToolRegistry([device_status_tool(factory, cache), knowledge_tool(retrieval)])
+
+            async def authorize_write() -> None:
+                scheme, _, token = request.headers.get("authorization", "").partition(" ")
+                credentials = (
+                    HTTPAuthorizationCredentials(scheme=scheme, credentials=token)
+                    if scheme.lower() == "bearer"
+                    else None
+                )
+                await require_write(request, credentials)
+
+            tools = ToolRegistry(
+                [
+                    device_status_tool(factory, cache),
+                    device_search_tool(factory, cache),
+                    knowledge_tool(retrieval),
+                    telemetry_tool(factory, cache),
+                    simulation_tool(factory, cache, authorize_write),
+                ]
+            )
             return await chat_with_tools(OpenAIToolProvider(client, settings.llm_model), tools, message)
     except (APIError, ValueError) as exc:
         raise ServiceUnavailable() from exc

@@ -8,17 +8,23 @@ from zhivai.db.models import Device, utc_time
 from zhivai.repositories.device import DeviceRepository
 from zhivai.schemas.device import DeviceCreate, DeviceListOut, DeviceRead, DeviceUpdate
 from zhivai.services.device_cache import DeviceCache
+from zhivai.services.device_gateway import DeviceGateway
 
 
 class DeviceService:
-    def __init__(self, session: AsyncSession, cache: DeviceCache) -> None:
+    def __init__(
+        self, session: AsyncSession, cache: DeviceCache, gateway: DeviceGateway | None = None
+    ) -> None:
         self.session = session
         self.repo = DeviceRepository(session)
         self.cache = cache
+        self.gateway = gateway
 
     async def list(
         self, *, limit: int, cursor: int | None, q: str | None, workshop: str | None
     ) -> DeviceListOut:
+        if self.gateway:
+            await self.gateway.sync()
         rows = await self.repo.page(limit=limit, cursor=cursor, q=q, workshop=workshop)
         return DeviceListOut(
             items=[DeviceRead.model_validate(row) for row in rows[:limit]],
@@ -32,18 +38,23 @@ class DeviceService:
         return device
 
     async def get(self, device_id: int) -> DeviceRead:
+        if self.gateway:
+            await self.gateway.sync()
         cached = await self.cache.get(device_id)
-        if cached is not None:
+        if cached is not None and cached.source != "external":
             return cached
         async with self.cache.lock(device_id):
             cached = await self.cache.get(device_id)
-            if cached is not None:
+            if cached is not None and cached.source != "external":
                 return cached
             device = DeviceRead.model_validate(await self._require(device_id))
-            await self.cache.set(device)
+            if device.source != "external":
+                await self.cache.set(device)
             return device
 
     async def get_by_code(self, code: str) -> DeviceRead:
+        if self.gateway:
+            await self.gateway.sync()
         device = await self.repo.get_by_code(code)
         if device is None:
             raise DeviceNotFound()
@@ -73,6 +84,8 @@ class DeviceService:
         async with self.cache.lock(device_id):
             async with self.session.begin():
                 device = await self._require(device_id, for_update=True)
+                if device.source == "external":
+                    raise PermissionDenied("外部设备资料由设备网关管理")
                 if payload.name is not None:
                     device.name = payload.name
                 if payload.workshop is not None:
@@ -91,5 +104,7 @@ class DeviceService:
         async with self.cache.lock(device_id):
             async with self.session.begin():
                 device = await self._require(device_id, for_update=True)
+                if device.source == "external":
+                    raise PermissionDenied("外部设备由设备网关管理")
                 device.deleted_at = utc_time()
             await self.cache.invalidate(device_id)

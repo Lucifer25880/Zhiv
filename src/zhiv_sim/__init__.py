@@ -1,0 +1,1 @@
+"""Independent industrial equipment simulator."""

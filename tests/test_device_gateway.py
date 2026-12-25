@@ -1,0 +1,68 @@
+import json
+from unittest.mock import AsyncMock
+
+import httpx
+from fastapi import FastAPI
+
+from zhiv_sim.main import create_app
+from zhivai.llm.tool_contracts import ToolCall
+from zhivai.services.device_gateway import DeviceGateway
+from zhivai.services.tools.registry import ToolRegistry
+from zhivai.services.tools.telemetry import gateway_configure_tool, gateway_state_tool, simulation_tool
+
+
+async def test_external_fleet_control_and_telemetry(app: FastAPI, client: httpx.AsyncClient) -> None:
+    external = create_app()
+    transport = httpx.ASGITransport(app=external)
+    async with httpx.AsyncClient(transport=transport, base_url="http://simulator") as remote:
+        gateway = DeviceGateway("http://simulator", app.state.session_factory, remote)
+        app.state.gateway = gateway
+        try:
+            fleet = (await remote.get("/api/v1/devices")).json()
+            assert len(fleet) == 32 and len({item["type"] for item in fleet}) == 8
+            listed = (await client.get("/api/v1/devices", params={"limit": 100})).json()["items"]
+            assert len(listed) == 32 and all(item["source"] == "external" for item in listed)
+            code = "ZH-G-000001"
+            asset = next(item for item in listed if item["code"] == code)
+            read = await client.get(f"/api/v1/devices/{asset['id']}/telemetry")
+            assert read.status_code == 200
+            assert "flow_m3_h" in read.json()["points"][-1]["metrics"]
+            await remote.post(f"/api/v1/devices/{code}/faults/leak")
+            assert (await remote.get(f"/api/v1/devices/{code}/alarms")).json()[0]["fault"] == "leak"
+            authorize = AsyncMock()
+            registry = ToolRegistry(
+                [
+                    simulation_tool(app.state.session_factory, app.state.device_cache, authorize, gateway),
+                    gateway_state_tool(gateway),
+                    gateway_configure_tool(gateway, authorize),
+                ]
+            )
+            _, result = await registry.run(
+                ToolCall(
+                    "stop", "control_simulated_device", json.dumps({"device_code": code, "action": "stop"})
+                )
+            )
+            assert result.ok
+            assert (await remote.get(f"/api/v1/devices/{code}/status")).json()["status"] == "offline"
+            assert (await client.get(f"/api/v1/devices/{asset['id']}")).json()["status"] == "offline"
+            state, summary = await registry.run(
+                ToolCall("state", "get_gateway_device_state", json.dumps({"device_code": code}))
+            )
+            assert summary.ok and json.loads(state.content)["data"]["alarms"][0]["fault"] == "leak"
+            _, configured = await registry.run(
+                ToolCall(
+                    "cfg",
+                    "configure_gateway_device",
+                    json.dumps({"device_code": code, "target": 100, "load_pct": 50}),
+                )
+            )
+            assert configured.ok
+            assert (await remote.get(f"/api/v1/devices/{code}/parameters")).json()["target"] == 100
+            assert authorize.await_count == 2
+            assert (
+                await remote.put(f"/api/v1/devices/{code}/parameters", json={"target": 1000, "load_pct": 50})
+            ).status_code == 422
+            assert (await remote.post(f"/api/v1/devices/{code}/alarms/ack")).status_code == 200
+            assert (await remote.delete(f"/api/v1/devices/{code}/faults")).status_code == 204
+        finally:
+            app.state.gateway = None

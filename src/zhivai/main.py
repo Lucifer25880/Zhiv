@@ -21,6 +21,7 @@ from zhivai.core.settings import Settings, get_settings
 from zhivai.db.session import make_engine
 from zhivai.llm.prompts import get_registry
 from zhivai.services.device_cache import DeviceCache
+from zhivai.services.device_gateway import DeviceGateway
 
 
 @asynccontextmanager
@@ -32,6 +33,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.engine = engine
     app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
     redis = None
+    gateway = (
+        DeviceGateway(settings.device_gateway_url, app.state.session_factory)
+        if settings.device_gateway_url
+        else None
+    )
+    app.state.gateway = gateway
     try:
         if settings.redis_url and settings.redis_url != "disabled":
             redis = Redis.from_url(
@@ -39,9 +46,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             )
         app.state.redis = redis
         app.state.device_cache = DeviceCache(redis, ttl=settings.device_cache_ttl)
+        if gateway is not None:
+            await gateway.sync()
         yield
     finally:
         try:
+            if gateway is not None:
+                await gateway.close()
             if redis is not None:
                 await redis.aclose()
         finally:

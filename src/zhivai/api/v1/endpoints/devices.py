@@ -86,7 +86,7 @@ async def device_telemetry(
     elapsed_hour: Annotated[int | None, Query(ge=0, le=10000000)] = None,
 ) -> dict[str, object]:
     device = await service.get(device_id)
-    return await read_telemetry(service.session, device, hours, end, elapsed_hour)
+    return await read_telemetry(service.session, device, hours, end, elapsed_hour, gateway=service.gateway)
 
 
 class DiagnosisInput(BaseModel):
@@ -103,7 +103,9 @@ async def device_diagnosis(
     service: ServiceDep,
 ) -> DiagnosisResult:
     device = await service.get(device_id)
-    telemetry = await read_telemetry(service.session, device, hours=2)
+    telemetry = await read_telemetry(service.session, device, hours=2, gateway=service.gateway)
+    if device.source == "external" and isinstance(telemetry["points"], list):
+        telemetry["points"] = telemetry["points"][-2:]
     await service.session.rollback()
     settings = await ModelConfigurations(request).get()
     if not settings.llm_api_key or not settings.llm_model or not settings.llm_base_url:

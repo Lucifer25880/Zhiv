@@ -162,7 +162,7 @@ function dateLabel(value: string) {
               <p>{{ telemetry.points.at(-1)?.observed_at ?? `相对时间 ${telemetry.points.at(-1)?.elapsed_hour} 小时` }} · {{ telemetry.points.at(-1)?.samples }} 个采样</p>
               <label class="field"><span>监测指标</span><select v-model="selectedMetric"><option v-for="name in metricNames" :key="name" :value="name">{{ name }}</option></select></label>
               <div v-if="metricPoints.length" class="telemetry-metrics"><div><small>平均值</small><strong>{{ metricPoints.at(-1)?.mean.toFixed(3) }}</strong></div><div><small>采样范围</small><strong>{{ metricPoints.at(-1)?.min.toFixed(3) }} – {{ metricPoints.at(-1)?.max.toFixed(3) }}</strong></div></div>
-              <details v-if="metricPoints.length > 1" class="telemetry-history"><summary>查看最近 {{ metricPoints.length }} 个小时记录</summary><div v-for="point in metricPoints.slice().reverse()" :key="point.time"><span>{{ point.time }}</span><strong>{{ point.mean.toFixed(3) }}</strong></div></details>
+              <details v-if="metricPoints.length > 1" class="telemetry-history"><summary>查看最近 {{ metricPoints.length }} 条记录</summary><div v-for="point in metricPoints.slice().reverse()" :key="point.time"><span>{{ point.time }}</span><strong>{{ point.mean.toFixed(3) }}</strong></div></details>
             </template>
           </template><p v-else>正在读取监测数据…</p>
         </section>

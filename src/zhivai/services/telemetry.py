@@ -6,8 +6,10 @@ from math import sin
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from zhivai.core.exceptions import ServiceUnavailable
 from zhivai.db.models import DeviceTelemetry
 from zhivai.schemas.device import DeviceRead
+from zhivai.services.device_gateway import DeviceGateway
 
 METROPT_URL = "https://archive.ics.uci.edu/dataset/791/metropt+3+dataset"
 UCONN_URL = "https://digitalcommons.lib.uconn.edu/reil_datasets/7/"
@@ -19,6 +21,7 @@ async def read_telemetry(
     hours: int = 24,
     end: datetime | None = None,
     elapsed_hour: int | None = None,
+    gateway: DeviceGateway | None = None,
 ) -> dict[str, object]:
     result: dict[str, object] = {
         "device_code": device.code,
@@ -28,6 +31,15 @@ async def read_telemetry(
         "mode": "historical" if device.source in {"metropt", "uconn"} else device.source,
         "points": [],
     }
+    if device.source == "external":
+        if gateway is None:
+            raise ServiceUnavailable("外部设备网关未配置")
+        if end is not None or elapsed_hour is not None:
+            result["note"] = "外部模拟器仅支持最近采样窗口。"
+            return result
+        remote = await gateway.telemetry(device.code, limit=min(60, hours * 60))
+        result.update(points=remote["points"], note=remote.get("note"), mode="external")
+        return result
     if device.source == "simulated":
         now = datetime.now(UTC)
         if end is not None:

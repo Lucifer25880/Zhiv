@@ -207,6 +207,7 @@ onBeforeUnmount(() => {
         <a href="#devices" class="nav-item" :class="{ active: !modelPage && !chatPage }" :aria-current="!modelPage && !chatPage ? 'page' : undefined"><HardDrive :size="19" /><span>设备管理</span></a>
         <a href="#chat" class="nav-item" :class="{ active: chatPage }" :aria-current="chatPage ? 'page' : undefined"><MessageSquare :size="19" /><span>运维问答</span></a>
         <a href="#models" class="nav-item" :class="{ active: modelPage }" :aria-current="modelPage ? 'page' : undefined"><Cpu :size="19" /><span>模型配置</span></a>
+        <a href="http://127.0.0.1:8001/" target="_blank" rel="noopener" class="nav-item"><Activity :size="19" /><span>设备模拟器</span><ArrowUpRight class="nav-arrow" :size="14" /></a>
         <a href="/docs" target="_blank" rel="noopener" class="nav-item"><BookOpen :size="19" /><span>API 文档</span> <ArrowUpRight class="nav-arrow" :size="14" /></a>
       </div>
       <div class="sidebar-bottom">

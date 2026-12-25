@@ -25,7 +25,12 @@ from zhivai.services.retrieval.store import FlatVectorStore
 from zhivai.services.tools.device_status import device_count_tool, device_search_tool, device_status_tool
 from zhivai.services.tools.knowledge import knowledge_tool
 from zhivai.services.tools.registry import ToolRegistry
-from zhivai.services.tools.telemetry import simulation_tool, telemetry_tool
+from zhivai.services.tools.telemetry import (
+    gateway_configure_tool,
+    gateway_state_tool,
+    simulation_tool,
+    telemetry_tool,
+)
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -157,16 +162,18 @@ async def _answer(message: str, request: Request) -> ChatResult:
                 )
                 await require_write(request, credentials)
 
-            tools = ToolRegistry(
-                [
-                    device_status_tool(factory, cache),
-                    device_search_tool(factory, cache),
-                    device_count_tool(factory),
-                    knowledge_tool(retrieval),
-                    telemetry_tool(factory, cache),
-                    simulation_tool(factory, cache, authorize_write),
-                ]
-            )
+            gateway = request.app.state.gateway
+            specs = [
+                device_status_tool(factory, cache, gateway),
+                device_search_tool(factory, cache, gateway),
+                device_count_tool(factory, gateway),
+                knowledge_tool(retrieval),
+                telemetry_tool(factory, cache, gateway),
+                simulation_tool(factory, cache, authorize_write, gateway),
+            ]
+            if gateway is not None:
+                specs.extend([gateway_state_tool(gateway), gateway_configure_tool(gateway, authorize_write)])
+            tools = ToolRegistry(specs)
             return await chat_with_tools(OpenAIToolProvider(client, settings.llm_model), tools, message)
     except (APIError, ValueError) as exc:
         raise ServiceUnavailable() from exc

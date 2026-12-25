@@ -33,7 +33,9 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
 def get_device_service(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)]
 ) -> DeviceService:
-    return DeviceService(session, cast(DeviceCache, request.app.state.device_cache))
+    return DeviceService(
+        session, cast(DeviceCache, request.app.state.device_cache), request.app.state.gateway
+    )
 
 
 def authorize(settings: Settings, supplied: str | None, *, write: bool) -> None:

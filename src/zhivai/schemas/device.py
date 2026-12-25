@@ -45,7 +45,7 @@ class DeviceRead(BaseModel):
     name: str
     workshop: str
     status: DeviceStatus
-    source: Literal["manual", "simulated", "metropt", "uconn"] = "manual"
+    source: Literal["manual", "simulated", "metropt", "uconn", "external"] = "manual"
     source_ref: str | None = None
     created_at: datetime
     updated_at: datetime

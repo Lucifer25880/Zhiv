@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Zhiv · 设备模拟控制室</title><link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script></head>
+<body>
+<header class="bar"><div class="brand"><span class="mark">∿</span><div><strong>Zhiv 设备控制室</strong><small>独立工业设备模拟器</small></div></div><div class="links"><span id="connection" class="connection">连接中</span><a href="/docs" target="_blank">API 文档 ↗</a></div></header>
+<main>
+  <div class="fleet-head"><div><h1>设备运行总览</h1><div id="summary" class="summary" aria-live="polite"></div></div><button id="refresh">刷新设备</button></div>
+  <div class="layout">
+    <aside class="fleet"><label class="search"><span>筛选设备</span><input id="search" placeholder="设备编号、名称或车间"></label><div id="devices" class="devices"></div></aside>
+    <section class="detail" aria-label="设备控制">
+      <div class="detail-head"><div><h2 id="name">选择设备</h2><small id="identity"></small></div><span id="state" class="state"></span></div>
+      <div class="controls"><button class="primary" data-command="start">启动</button><button data-command="stop">停止</button><button data-command="reset">复位故障</button></div>
+      <div id="notice" role="status"></div>
+      <section class="instrument"><div class="section-head"><h3>实时传感器</h3><span id="sample-time"></span></div><div id="metrics" class="metrics"></div><div class="trend-head"><label>监测趋势 <select id="metric"></select></label><span>最近 60 次采样</span></div><canvas id="chart" width="720" height="180" aria-label="实时监测曲线"></canvas></section>
+      <div class="columns"><section><h3>工况参数</h3><form id="parameters"><label><span id="target-label">目标值</span><input id="target" type="number" step="any" required></label><label>负载 (%)<input id="load" type="number" min="0" max="100" step="1" required></label><button class="primary">应用参数</button></form></section>
+      <section><h3>故障与告警</h3><div id="alarm" class="alarm"></div><div class="fault-controls"><select id="fault"><option value="overheat">过温</option><option value="overload">过载</option><option value="vibration">异常振动</option><option value="leak">泄漏</option><option value="sensor_failure">传感器失效</option></select><button id="inject" class="danger">注入故障</button></div><div class="controls"><button id="ack">确认告警</button><button id="clear">清除故障</button></div></section></div>
+      <section class="event-section"><h3>设备事件</h3><div id="events"></div></section>
+    </section>
+  </div>
+</main>
+</body></html>

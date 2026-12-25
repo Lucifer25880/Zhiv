@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from zhivai.repositories.device import DeviceRepository
 from zhivai.schemas.device import DeviceCode, Workshop
 from zhivai.services.device_cache import DeviceCache
+from zhivai.services.device_gateway import DeviceGateway
 from zhivai.services.device_service import DeviceService
 from zhivai.services.tools.registry import ToolSpec, bind_tool
 
@@ -17,11 +18,13 @@ class DeviceStatusArgs(BaseModel):
     device_code: DeviceCode = Field(description="完整设备编号，例如 ZH-A-000001")
 
 
-def device_status_tool(factory: async_sessionmaker[AsyncSession], cache: DeviceCache) -> ToolSpec:
+def device_status_tool(
+    factory: async_sessionmaker[AsyncSession], cache: DeviceCache, gateway: DeviceGateway | None = None
+) -> ToolSpec:
     async def get_status(args: DeviceStatusArgs) -> dict[str, object]:
         # 每个并行工具调用独立使用 SQLAlchemy 会话。
         async with factory() as session:
-            device = await DeviceService(session, cache).get_by_code(args.device_code)
+            device = await DeviceService(session, cache, gateway).get_by_code(args.device_code)
         return {
             "device_code": device.code,
             "name": device.name,
@@ -45,10 +48,12 @@ class DeviceSearchArgs(BaseModel):
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
 
 
-def device_search_tool(factory: async_sessionmaker[AsyncSession], cache: DeviceCache) -> ToolSpec:
+def device_search_tool(
+    factory: async_sessionmaker[AsyncSession], cache: DeviceCache, gateway: DeviceGateway | None = None
+) -> ToolSpec:
     async def find(args: DeviceSearchArgs) -> dict[str, object]:
         async with factory() as session:
-            page = await DeviceService(session, cache).list(
+            page = await DeviceService(session, cache, gateway).list(
                 limit=10, cursor=None, q=args.query, workshop=None
             )
         return {
@@ -75,8 +80,12 @@ class DeviceCountArgs(BaseModel):
     workshop: Workshop | None = None
 
 
-def device_count_tool(factory: async_sessionmaker[AsyncSession]) -> ToolSpec:
+def device_count_tool(
+    factory: async_sessionmaker[AsyncSession], gateway: DeviceGateway | None = None
+) -> ToolSpec:
     async def count(args: DeviceCountArgs) -> dict[str, object]:
+        if gateway:
+            await gateway.sync()
         async with factory() as session:
             counts = await DeviceRepository(session).count_by_status(args.workshop)
         return {

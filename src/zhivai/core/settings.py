@@ -32,6 +32,7 @@ class Settings(BaseSettings):
 
     database_url: SecretStr = Field(alias="DATABASE_URL")
     redis_url: str = "redis://127.0.0.1:6379/0"
+    device_gateway_url: str | None = None
     device_cache_ttl: int = Field(30, gt=0, le=3600)
     device_write_limit: int = Field(120, ge=0, le=10000)
     device_read_token: SecretStr | None = None

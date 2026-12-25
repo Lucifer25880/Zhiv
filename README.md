@@ -414,3 +414,42 @@ uv run python scripts/import_device_data.py --simulate --metropt data/metropt.zi
 配置对话模型后，在设备详情展开 **诊断与工单草稿**，可选填现场观察。接口 `POST /api/v1/devices/{id}/diagnosis` 使用最近两个监测小时或当前模拟读数，返回版本化的诊断、引用证据和待人工确认的工单草稿。草稿不会创建工单。
 
 模型输出优先使用 JSON Schema，接口明确拒绝该格式时依次降级到 JSON Object 和提示词 JSON。所有路径均执行 Pydantic 校验和设备编号、证据编号核对。校验失败最多修复两次，截断或无法验证时返回人工复核草稿。
+
+
+## 独立工业设备模拟器
+
+设备控制室位于 http://127.0.0.1:8001/ ，其 OpenAPI 文档位于 http://127.0.0.1:8001/docs 。模拟器作为独立 FastAPI 进程运行，提供 8 类 32 台设备，包括离心泵、螺杆空压机、驱动电机、离心风机、输送机、板式换热器、数控加工中心和工业机器人。每类设备具有不同工况参数、传感器和适用故障类型。
+
+控制室支持设备筛选、启停、复位、目标参数与负载修改、故障注入和清除、告警确认、实时传感器趋势及事件查看。传感器每秒采样，运行状态影响读数，故障会改变相应测量指标。模拟器的状态、事件和最近 1800 次采样保存在独立进程内存中，重启后重新初始化。
+
+本地启动（两个终端）：
+
+```powershell
+uv run uvicorn --app-dir src zhiv_sim.main:app --host 127.0.0.1 --port 8001
+```
+
+```powershell
+$env:DATABASE_URL = 'sqlite+aiosqlite:///./zhivai-dev.db'
+$env:REDIS_URL = 'disabled'
+$env:DEVICE_GATEWAY_URL = 'http://127.0.0.1:8001'
+uv run alembic upgrade head
+uv run uvicorn --app-dir src zhivai.main:app --host 127.0.0.1 --port 8000
+```
+
+Docker Compose 默认启用模拟器，并通过独立容器网络地址连接。ZhivAI 运维平台从 HTTP 网关发现设备、同步台账状态、读取遥测、查询告警和执行授权的模拟启停/参数调整。API 故障时设备台账标为未知。外部设备来源标记为 `external`，与本地模拟设备以及历史真实数据相区分。
+
+每台设备具有独立路径 `/api/v1/devices/{code}`，支持以下接口：
+
+| 方法 | 路径（相对于设备路径） | 功能 |
+| --- | --- | --- |
+| GET | /status | 状态、参数范围、运行计数 |
+| GET | /telemetry | 最近采样 |
+| GET / PUT | /parameters | 读取或设置目标值和负载 |
+| POST | /commands/start、/commands/stop、/commands/reset | 控制与复位 |
+| GET / POST | /faults、/faults/{kind} | 故障查询及注入 |
+| DELETE | /faults | 清除故障 |
+| GET | /alarms | 当前告警 |
+| POST | /alarms/ack | 确认告警 |
+| GET | /events | 操作事件 |
+
+模拟器面向本地测试，直接控制接口仅在本地或受控容器内网使用。ZhivAI Agent 的控制工具继续执行平台写权限校验。历史数据设备不开放控制接口。

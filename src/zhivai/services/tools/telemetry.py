@@ -46,7 +46,7 @@ def telemetry_tool(
 
     return bind_tool(
         "get_device_telemetry",
-        "查询设备传感器数据与来源。历史数据默认查询末尾6小时，可指定结束时间或UConn相对小时；模拟设备返回当前读数。",
+        "查询设备传感器数据与来源。历史数据默认查询末尾6小时；API接入设备返回近期采样，本地模拟设备返回当前读数。",
         TelemetryArgs,
         get_data,
     )
@@ -67,7 +67,13 @@ def simulation_tool(
                 await session.rollback()
                 result = await gateway.command(device.code, args.action)
                 await gateway.sync()
-                return {"device_code": device.code, "source": "external", "action": args.action, **result}
+                return {
+                    "device_code": device.code,
+                    "source": "external",
+                    "action": args.action,
+                    **result,
+                    "environment": "simulation",
+                }
             if device.source != "simulated":
                 raise PermissionDenied("只能启停模拟设备")
             await session.rollback()
@@ -83,8 +89,8 @@ def simulation_tool(
         }
 
     return bind_tool(
-        "control_simulated_device",
-        "仅在用户明确要求启动或停止指定模拟设备时执行。支持外部模拟器和本地模拟设备；真实历史数据设备不可控制。",
+        "control_device",
+        "按用户明确指令启动或停止指定可控设备，支持API接入和本地模拟设备，历史设备仅可查询。",
         SimulationArgs,
         control,
     )
@@ -116,7 +122,7 @@ def gateway_state_tool(gateway: DeviceGateway) -> ToolSpec:
 
     return bind_tool(
         "get_gateway_device_state",
-        "查询独立设备模拟器的参数、工况、能力范围和活动告警。",
+        "通过独立设备API查询参数、工况、能力范围和活动告警。",
         GatewayStateArgs,
         inspect,
     )
@@ -132,7 +138,7 @@ def gateway_configure_tool(
                 args.device_code
             )
             if device.source != "external":
-                raise PermissionDenied("仅支持独立设备模拟器")
+                raise PermissionDenied("仅支持API接入设备")
         data = await gateway.request(
             "PUT",
             f"/devices/{args.device_code}/parameters",
@@ -142,7 +148,7 @@ def gateway_configure_tool(
 
     return bind_tool(
         "configure_gateway_device",
-        "仅在用户明确要求时设置外部模拟设备目标值和负载百分比，先查询能力范围。",
+        "仅在用户明确要求时设置API接入设备目标值和负载百分比，先查询能力范围。",
         GatewayConfigureArgs,
         configure,
     )

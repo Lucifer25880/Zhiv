@@ -35,10 +35,15 @@ async def read_telemetry(
         if gateway is None:
             raise ServiceUnavailable("外部设备网关未配置")
         if end is not None or elapsed_hour is not None:
-            result["note"] = "外部模拟器仅支持最近采样窗口。"
+            result["note"] = "设备接口仅支持最近采样窗口。"
             return result
         remote = await gateway.telemetry(device.code, limit=min(60, hours * 60))
-        result.update(points=remote["points"], note=remote.get("note"), mode="external")
+        result.update(
+            points=remote["points"],
+            note="设备接口最近采样，每秒更新。",
+            mode="external",
+            environment=remote.get("environment", "simulation"),
+        )
         return result
     if device.source == "simulated":
         now = datetime.now(UTC)

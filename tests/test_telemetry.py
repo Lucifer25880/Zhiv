@@ -57,11 +57,11 @@ async def test_real_history_and_simulated_control(app: FastAPI, client: httpx.As
         ]
     )
     _, rejected = await registry.run(
-        ToolCall("a", "control_simulated_device", '{"device_code":"ZH-M-000001","action":"start"}')
+        ToolCall("a", "control_device", '{"device_code":"ZH-M-000001","action":"start"}')
     )
     assert not rejected.ok and rejected.error == "PERMISSION_DENIED"
     _, stopped = await registry.run(
-        ToolCall("b", "control_simulated_device", '{"device_code":"ZH-S-000001","action":"stop"}')
+        ToolCall("b", "control_device", '{"device_code":"ZH-S-000001","action":"stop"}')
     )
     assert stopped.ok
     data = (await client.get(f"/api/v1/devices/{sim_id}/telemetry")).json()

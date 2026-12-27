@@ -232,6 +232,7 @@ class Machine:
             "target_min": self.profile.minimum,
             "target_max": self.profile.maximum,
             "metrics": self.output.copy(),
+            "environment": "simulation",
             "supported_faults": self.supported_faults,
         }
 

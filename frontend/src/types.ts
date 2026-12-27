@@ -105,7 +105,7 @@ export interface DeviceTelemetry {
   points: { observed_at?: string; elapsed_hour?: number; samples: number; metrics: Record<string, { mean: number; min: number; max: number }> }[]
 }
 
-export const sourceNames = { manual: '手工台账', simulated: '模拟设备', metropt: 'MetroPT-3 历史', uconn: 'UConn 历史', external: '设备API接入' } as const
+export const sourceNames = { manual: '手工台账', simulated: '模拟设备', metropt: 'MetroPT-3 历史', uconn: 'UConn 历史', external: 'API 接入' } as const
 
 export interface DeviceDiagnosis {
   schema_version: 1

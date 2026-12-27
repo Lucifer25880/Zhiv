@@ -33,7 +33,7 @@ let poll: ReturnType<typeof setInterval> | undefined
 const examples = [
   { icon: Search, title: '查询真实空压机数据', prompt: '查询 ZH-M-000001 最近6小时历史监测数据并分析' },
   { icon: BookOpen, title: '故障诊断资料', prompt: '设备故障诊断需要哪些现场资料？' },
-  { icon: MapPin, title: '控制模拟设备', prompt: '停止模拟循环水泵 ZH-S-000001，并查询状态' },
+  { icon: MapPin, title: '设备启停控制', prompt: '停止离心泵 ZH-G-000001，并查询运行状态' },
 ]
 
 onMounted(async () => {

@@ -38,9 +38,7 @@ async def test_external_fleet_control_and_telemetry(app: FastAPI, client: httpx.
                 ]
             )
             _, result = await registry.run(
-                ToolCall(
-                    "stop", "control_simulated_device", json.dumps({"device_code": code, "action": "stop"})
-                )
+                ToolCall("stop", "control_device", json.dumps({"device_code": code, "action": "stop"}))
             )
             assert result.ok
             assert (await remote.get(f"/api/v1/devices/{code}/status")).json()["status"] == "offline"

@@ -59,7 +59,8 @@ def create_app() -> FastAPI:
         return {
             "device_code": code,
             "points": list(machine.history)[-limit:],
-            "note": "独立设备模拟器生成的传感器采样，每秒更新。",
+            "note": "设备接口最近采样，每秒更新。",
+            "environment": "simulation",
         }
 
     @app.get("/api/v1/devices/{code}/parameters")

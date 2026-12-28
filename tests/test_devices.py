@@ -94,10 +94,12 @@ async def test_cursor_search_and_query_count(client: AsyncClient, app: FastAPI) 
 
     first = (await client.get(DEVICES, params={"limit": 2, "q": "%", "workshop": "泵站 A"})).json()
     assert first["has_more"] is True and len(first["items"]) == 2
+    assert first["total"] == 4
     second = (await client.get(DEVICES, params={"limit": 2, "cursor": first["next_cursor"]})).json()
     assert second["has_more"] is False
+    assert second["total"] == 4
     assert {row["id"] for row in first["items"]}.isdisjoint(row["id"] for row in second["items"])
-    assert len(queries) == 2
+    assert len(queries) == 4
     assert (await client.get(DEVICES, params={"q": "_"})).json()["items"] == []
 
 

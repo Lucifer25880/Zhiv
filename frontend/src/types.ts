@@ -21,6 +21,7 @@ export interface DevicePage {
   items: Device[]
   next_cursor: number | null
   has_more: boolean
+  total: number
 }
 
 export interface DeviceQuery {
@@ -37,9 +38,11 @@ export interface Health {
 }
 
 export type ChatModel = string
+export type EmbeddingModel = 'text-embedding-v4' | 'text-embedding-v3' | 'qwen3.7-text-embedding'
 export interface ModelSettings {
   chat_model: ChatModel | null
-  embedding_model: 'text-embedding-v4'
+  embedding_model: EmbeddingModel
+  embedding_models: EmbeddingModel[]
   key_configured: boolean
   base_url: string
   chat_models: ChatModel[]
@@ -51,7 +54,7 @@ export interface ModelCredential {
 }
 export interface ModelSettingsInput extends ModelCredential {
   chat_model: ChatModel
-  embedding_model: 'text-embedding-v4'
+  embedding_model: EmbeddingModel
 }
 export interface ChatResult {
   answer: string

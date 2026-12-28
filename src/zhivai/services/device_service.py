@@ -31,6 +31,7 @@ class DeviceService:
         return DeviceListOut(
             items=[DeviceRead.model_validate(row) for row in rows[:limit]],
             next_cursor=rows[limit - 1].id if len(rows) > limit else None,
+            total=await self.repo.count(q=q, workshop=workshop, external_only=self.gateway is not None),
         )
 
     async def _require(self, device_id: int, *, for_update: bool = False) -> Device:

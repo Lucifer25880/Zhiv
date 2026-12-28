@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowUpRight, CheckCircle2, ChevronDown, CircleAlert, Cpu, KeyRound, LoaderCircle, Plug, RefreshCw, Save, Search, X } from '@lucide/vue'
 import { ApiError, createApi } from './api'
 import { useSession } from './session'
-import type { ChatModel, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput } from './types'
+import type { ChatModel, EmbeddingModel, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput } from './types'
 
 const session = useSession()
 const api = createApi(() => session.token)
@@ -11,6 +11,7 @@ const settings = ref<ModelSettings | null>(null)
 const keyDraft = ref('')
 const replacing = ref(false)
 const chatModel = ref<ChatModel>('')
+const embeddingModel = ref<EmbeddingModel>('text-embedding-v4')
 const catalog = ref<string[]>([])
 const catalogSearch = ref('')
 const catalogLoading = ref(false)
@@ -90,6 +91,7 @@ async function load() {
     if (controller.signal.aborted) return
     settings.value = data
     chatModel.value = data.chat_model || ''
+    embeddingModel.value = data.embedding_model
     keyDraft.value = ''
     replacing.value = !data.key_configured
     connection.value = null
@@ -103,7 +105,7 @@ async function load() {
 }
 
 function payload(): ModelSettingsInput {
-  return { chat_model: chatModel.value, embedding_model: 'text-embedding-v4', ...credential() }
+  return { chat_model: chatModel.value, embedding_model: embeddingModel.value, ...credential() }
 }
 
 async function save() {
@@ -137,7 +139,7 @@ async function test() {
   finally { busy.value = null }
 }
 
-watch([chatModel, keyDraft], () => { connection.value = null })
+watch([chatModel, embeddingModel, keyDraft], () => { connection.value = null })
 watch(keyDraft, () => { if (replacing.value) clearCatalog() })
 watch(() => session.token, () => { void load() })
 onMounted(() => { void load() })
@@ -179,7 +181,7 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
           </div>
           <label class="field">
             <span>向量模型</span>
-            <input :value="hasCredential ? 'text-embedding-v4' : ''" readonly class="model-readonly"/>
+            <select v-model="embeddingModel" :disabled="!hasCredential || loading || Boolean(busy)"><option v-for="model in settings?.embedding_models || []" :key="model" :value="model">{{ model }}</option></select>
           </label>
           </div>
           <div v-if="error" class="model-feedback model-error" role="alert"><CircleAlert :size="18"/>{{ error }}</div>

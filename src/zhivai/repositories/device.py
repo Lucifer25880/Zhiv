@@ -1,6 +1,6 @@
 """查询及持久化设备记录。"""
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from zhivai.db.models import Device
@@ -20,6 +20,24 @@ class DeviceRepository:
         query = select(Device).where(Device.code == code, Device.deleted_at.is_(None))
         return (await self.session.scalars(query)).one_or_none()
 
+    def _filtered_devices(
+        self, q: str | None, workshop: str | None, external_only: bool
+    ) -> Select[tuple[Device]]:
+        query = select(Device).where(Device.deleted_at.is_(None))
+        if external_only:
+            query = query.where(Device.source == "external")
+        if q is not None:
+            query = query.where(
+                or_(Device.code.contains(q, autoescape=True), Device.name.contains(q, autoescape=True))
+            )
+        if workshop is not None:
+            query = query.where(Device.workshop == workshop)
+        return query
+
+    async def count(self, *, q: str | None, workshop: str | None, external_only: bool = False) -> int:
+        query = self._filtered_devices(q, workshop, external_only).with_only_columns(func.count())
+        return (await self.session.execute(query)).scalar_one()
+
     async def page(
         self,
         *,
@@ -29,17 +47,9 @@ class DeviceRepository:
         workshop: str | None,
         external_only: bool = False,
     ) -> list[Device]:
-        query = select(Device).where(Device.deleted_at.is_(None))
-        if external_only:
-            query = query.where(Device.source == "external")
+        query = self._filtered_devices(q, workshop, external_only)
         if cursor is not None:
             query = query.where(Device.id > cursor)
-        if q is not None:
-            query = query.where(
-                or_(Device.code.contains(q, autoescape=True), Device.name.contains(q, autoescape=True))
-            )
-        if workshop is not None:
-            query = query.where(Device.workshop == workshop)
         return list((await self.session.scalars(query.order_by(Device.id).limit(limit + 1))).all())
 
     async def count_by_source_status(

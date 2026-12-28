@@ -41,10 +41,17 @@ async def test_save_models_requires_explicit_key_without_exposing_it(
         assert (await client.post("/api/v1/model-settings/test", json=payload)).status_code == 422
     assert (await client.get("/api/v1/model-settings")).json()["chat_model"] == "qwen-plus"
     reused = await client.put(
-        "/api/v1/model-settings", json={"chat_model": "deepseek-v4.1-flash", "use_saved_key": True}
+        "/api/v1/model-settings",
+        json={
+            "chat_model": "deepseek-v4.1-flash",
+            "use_saved_key": True,
+            "embedding_model": "text-embedding-v3",
+        },
     )
     assert reused.status_code == 200
     assert reused.json()["chat_model"] == "deepseek-v4.1-flash"
+    assert reused.json()["embedding_model"] == "text-embedding-v3"
+    assert (await client.get("/api/v1/model-settings")).json()["embedding_model"] == "text-embedding-v3"
     assert app.state.settings.llm_api_key is None
     switched = await client.put(
         "/api/v1/model-settings", json={"chat_model": "qwen-flash", "api_key": "new-test-key"}

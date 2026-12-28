@@ -19,7 +19,7 @@ const workshop = ref('')
 const applied = ref({ q: '', workshop: '' })
 const limit = ref(10)
 const cursors = ref<(number | null)[]>([null])
-const page = ref<DevicePage>({ items: [], next_cursor: null, has_more: false })
+const page = ref<DevicePage>({ items: [], next_cursor: null, has_more: false, total: 0 })
 const loading = ref(true)
 const listError = ref('')
 const toast = ref('')
@@ -41,6 +41,7 @@ let liveTimer: ReturnType<typeof setInterval> | undefined
 let liveController: AbortController | undefined
 
 const pageNumber = computed(() => cursors.value.length)
+const totalPages = computed(() => Math.ceil(page.value.total / limit.value))
 const items = computed(() => page.value.items)
 const counts = computed(() => ({
   online: items.value.filter(item => item.status === 'online').length,
@@ -82,7 +83,7 @@ async function load(targetCursors = cursors.value, allowEmptyPrevious = false): 
   } catch (error) {
     if (!controller.signal.aborted) {
       listError.value = errorText(error)
-      page.value = { items: [], next_cursor: null, has_more: false }
+      page.value = { items: [], next_cursor: null, has_more: false, total: 0 }
       cursors.value = targetCursors
     }
   } finally {
@@ -96,7 +97,10 @@ async function refreshLivePage() {
   liveController = controller
   try {
     const result = await api.list({ limit: limit.value, cursor: cursors.value.at(-1), ...applied.value }, controller.signal)
-    if (!controller.signal.aborted && !modelPage.value && !chatPage.value && !mode.value) page.value = result
+    if (!controller.signal.aborted && !modelPage.value && !chatPage.value && !mode.value) {
+      if (!result.items.length && cursors.value.length > 1) await load(cursors.value.slice(0, -1), true)
+      else page.value = result
+    }
   } catch { /* Keep the last visible page during temporary connectivity failures. */ }
   finally { if (liveController === controller) liveController = undefined }
 }
@@ -288,7 +292,7 @@ onBeforeUnmount(() => {
             <div v-else-if="listError" class="table-state table-error" role="alert"><CircleAlert :size="32" /><h3>设备列表加载失败</h3><p>{{ listError }}</p><button class="button button-secondary" @click="load()">重新加载</button></div>
             <div v-else-if="!items.length" class="table-state"><div class="empty-icon"><HardDrive :size="32" /></div><h3>{{ filtered ? '未找到匹配设备' : '设备台账为空' }}</h3><p>{{ filtered ? '调整检索条件再试一次。' : '新增第一台设备，开始管理现场资产。' }}</p><button v-if="filtered" class="button button-secondary" @click="clearFilters">清除筛选</button><button v-else class="button button-primary" @click="openCreate"><Plus :size="16" />新增设备</button></div>
           </div>
-          <footer class="table-footer"><span>本页 {{ loading ? '—' : items.length }} 条记录</span><div class="pagination"><label>每页 <select v-model.number="limit" :disabled="loading" @change="load([null])"><option :value="10">10 条</option><option :value="20">20 条</option><option :value="50">50 条</option></select></label><button class="icon-button page-button" aria-label="上一页" :disabled="loading || pageNumber === 1" @click="previousPage"><ChevronLeft :size="19" /></button><span class="page-current">{{ pageNumber }}</span><button class="icon-button page-button" aria-label="下一页" :disabled="loading || !page.has_more" @click="nextPage"><ChevronRight :size="19" /></button></div></footer>
+          <footer class="table-footer"><span>共 {{ loading || listError ? '—' : page.total }} 条记录，共 {{ loading || listError ? '—' : totalPages }} 页 · 本页 {{ loading || listError ? '—' : items.length }} 条</span><div class="pagination"><label>每页 <select v-model.number="limit" :disabled="loading" @change="load([null])"><option :value="10">10 条</option><option :value="20">20 条</option><option :value="50">50 条</option></select></label><button class="icon-button page-button" aria-label="上一页" :disabled="loading || pageNumber === 1" @click="previousPage"><ChevronLeft :size="19" /></button><span class="page-current">{{ loading || listError ? '—' : page.total ? pageNumber : 0 }}</span><button class="icon-button page-button" aria-label="下一页" :disabled="loading || !page.has_more" @click="nextPage"><ChevronRight :size="19" /></button></div></footer>
         </section>
         </template>
       </div>

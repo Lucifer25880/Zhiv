@@ -112,6 +112,9 @@ class ModelConfiguration(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     api_key: Mapped[str] = mapped_column(String(512))
     chat_model: Mapped[str] = mapped_column(String(160))
+    embedding_model: Mapped[str] = mapped_column(
+        String(160), default="text-embedding-v4", server_default="text-embedding-v4"
+    )
 
 
 class DeviceTelemetry(Base):

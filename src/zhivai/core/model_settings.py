@@ -2,7 +2,7 @@
 
 from hashlib import sha256
 from secrets import token_urlsafe
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, cast, get_args
 
 from fastapi import Request, Response
 from pydantic import BaseModel, ConfigDict, SecretStr, StringConstraints, field_validator, model_validator
@@ -18,7 +18,7 @@ ChatModel = Annotated[
         strip_whitespace=True, min_length=1, max_length=160, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
     ),
 ]
-EmbeddingModel = Literal["text-embedding-v4"]
+EmbeddingModel = Literal["text-embedding-v4", "text-embedding-v3", "qwen3.7-text-embedding"]
 
 
 class ModelCredential(BaseModel):
@@ -85,6 +85,7 @@ class ModelSettingsInput(ModelCredential):
 class ModelSettingsView(BaseModel):
     chat_model: ChatModel | None = None
     embedding_model: EmbeddingModel = "text-embedding-v4"
+    embedding_models: tuple[EmbeddingModel, ...] = get_args(EmbeddingModel)
     key_configured: bool
     base_url: str = BAILIAN_URL
     chat_models: tuple[ChatModel, ...] = ()
@@ -95,6 +96,9 @@ class ModelSettingsView(BaseModel):
         configured = settings.llm_base_url == BAILIAN_URL and bool(settings.llm_api_key)
         return cls(
             chat_model=settings.llm_model if configured else None,
+            embedding_model=cast(EmbeddingModel, settings.embedding_model)
+            if configured
+            else "text-embedding-v4",
             key_configured=configured,
         )
 
@@ -122,10 +126,17 @@ class ModelConfigurations:
             row = await session.get(ModelConfiguration, self._id(profile))
             if row is None:
                 return base
-            return ModelSettingsInput(api_key=SecretStr(row.api_key), chat_model=row.chat_model).apply(base)
+            return ModelSettingsInput.model_validate(
+                {
+                    "api_key": SecretStr(row.api_key),
+                    "chat_model": row.chat_model,
+                    "embedding_model": row.embedding_model,
+                }
+            ).apply(base)
 
     async def save(self, response: Response, settings: Settings) -> None:
         assert settings.llm_api_key is not None and settings.llm_model is not None
+        assert settings.embedding_model is not None
         profile = self.request.cookies.get(CONFIG_COOKIE) or token_urlsafe(32)
         async with self.factory() as session:
             row = await session.get(ModelConfiguration, self._id(profile))
@@ -134,6 +145,7 @@ class ModelConfigurations:
                 session.add(row)
             row.api_key = settings.llm_api_key.get_secret_value()
             row.chat_model = settings.llm_model
+            row.embedding_model = settings.embedding_model
             await session.commit()
         response.set_cookie(
             CONFIG_COOKIE,

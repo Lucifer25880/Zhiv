@@ -64,6 +64,7 @@ class DeviceRead(BaseModel):
 class DeviceListOut(BaseModel):
     items: list[DeviceRead]
     next_cursor: int | None = Field(ge=1)
+    total: int = Field(ge=0)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

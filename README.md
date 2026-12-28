@@ -436,7 +436,7 @@ uv run alembic upgrade head
 uv run uvicorn --app-dir src zhivai.main:app --host 127.0.0.1 --port 8000
 ```
 
-Docker Compose 默认启用模拟器，并通过独立容器网络地址连接。ZhivAI 运维平台从 HTTP 网关发现设备、同步台账状态、读取遥测、查询告警和执行授权的模拟启停/参数调整。API 故障时设备台账标为未知。外部设备来源标记为 `external`，与本地模拟设备以及历史真实数据相区分。
+Docker Compose 默认启用模拟器，并通过独立容器网络地址连接。ZhivAI 运维平台从 HTTP 网关发现设备、同步台账状态、读取遥测、查询告警和执行授权的模拟启停/参数调整。API 故障时设备台账标为未知。设备列表在可见时每两秒静默刷新，API 接入和本地模拟设备详情每两秒更新遥测；统计工具返回查询时间及按来源分组的状态。外部设备来源标记为 `external`，与本地模拟设备以及历史真实数据相区分。
 
 每台设备具有独立路径 `/api/v1/devices/{code}`，支持以下接口：
 

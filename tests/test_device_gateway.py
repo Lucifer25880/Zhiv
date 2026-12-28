@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from zhiv_sim.main import create_app
 from zhivai.llm.tool_contracts import ToolCall
 from zhivai.services.device_gateway import DeviceGateway
+from zhivai.services.tools.device_status import device_count_tool
 from zhivai.services.tools.registry import ToolRegistry
 from zhivai.services.tools.telemetry import gateway_configure_tool, gateway_state_tool, simulation_tool
 
@@ -34,6 +35,7 @@ async def test_external_fleet_control_and_telemetry(app: FastAPI, client: httpx.
                 [
                     simulation_tool(app.state.session_factory, app.state.device_cache, authorize, gateway),
                     gateway_state_tool(gateway),
+                    device_count_tool(app.state.session_factory, gateway),
                     gateway_configure_tool(gateway, authorize),
                 ]
             )
@@ -43,6 +45,14 @@ async def test_external_fleet_control_and_telemetry(app: FastAPI, client: httpx.
             assert result.ok
             assert (await remote.get(f"/api/v1/devices/{code}/status")).json()["status"] == "offline"
             assert (await client.get(f"/api/v1/devices/{asset['id']}")).json()["status"] == "offline"
+            stopped_telemetry = (await client.get(f"/api/v1/devices/{asset['id']}/telemetry")).json()
+            assert stopped_telemetry["status"] == "offline"
+            counts, counted = await registry.run(ToolCall("count", "count_devices_by_status", "{}"))
+            data = json.loads(counts.content)["data"]
+            assert counted.ok and data["gateway_connected"] is True
+            assert data["by_source"]["external"] == {"online": 23, "offline": 9, "unknown": 0}
+            assert data["observed_at"]
+
             state, summary = await registry.run(
                 ToolCall("state", "get_gateway_device_state", json.dumps({"device_code": code}))
             )

@@ -98,6 +98,7 @@ export const statusNames: Record<DeviceStatus, string> = {
 }
 
 export interface DeviceTelemetry {
+  status?: DeviceStatus
   source: Device['source']
   source_ref: string | null
   mode: string

@@ -144,7 +144,7 @@ def gateway_configure_tool(
             f"/devices/{args.device_code}/parameters",
             {"target": args.target, "load_pct": args.load_pct},
         )
-        return {"device_code": args.device_code, "state": data}
+        return {"device_code": args.device_code, "state": data, "persistence": "runtime_only"}
 
     return bind_tool(
         "configure_gateway_device",

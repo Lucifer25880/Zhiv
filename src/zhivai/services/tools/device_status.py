@@ -1,5 +1,6 @@
 """只读设备台账查询工具。"""
 
+from datetime import UTC, datetime
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -84,15 +85,22 @@ def device_count_tool(
     factory: async_sessionmaker[AsyncSession], gateway: DeviceGateway | None = None
 ) -> ToolSpec:
     async def count(args: DeviceCountArgs) -> dict[str, object]:
-        if gateway:
-            await gateway.sync()
+        gateway_online = await gateway.sync() if gateway else None
         async with factory() as session:
-            counts = await DeviceRepository(session).count_by_status(args.workshop)
+            by_source = await DeviceRepository(session).count_by_source_status(args.workshop)
+        counts = {
+            status: sum(row[status] for row in by_source.values())
+            for status in ("online", "offline", "unknown")
+        }
         return {
             "counts": counts,
             "total": sum(counts.values()),
+            "by_source": by_source,
             "workshop": args.workshop,
-            "source": "设备台账",
+            "source": "设备台账与API网关状态",
+            "observed_at": datetime.now(UTC).isoformat(),
+            "gateway_connected": gateway_online,
+            "status_semantics": "API接入设备状态来自本次网关同步；手工台账为登记状态，历史设备未知。",
         }
 
     return bind_tool(

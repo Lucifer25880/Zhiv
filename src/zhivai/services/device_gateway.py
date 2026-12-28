@@ -44,12 +44,14 @@ class DeviceGateway:
         except (httpx.HTTPError, ValueError) as exc:
             raise ServiceUnavailable("外部设备接口不可用或拒绝请求") from exc
 
-    async def sync(self) -> None:
+    async def sync(self) -> bool:
         async with self.lock:
+            connected = True
             try:
                 remote = [RemoteDevice.model_validate(item) for item in await self.request("GET", "/devices")]
             except (ServiceUnavailable, ValueError, TypeError):
                 remote = []
+                connected = False
             async with self.factory.begin() as session:
                 rows = (await session.scalars(select(Device))).all()
                 existing = {row.code: row for row in rows}
@@ -76,6 +78,7 @@ class DeviceGateway:
                 for row in rows:
                     if row.source == "external" and row.code not in seen and row.deleted_at is None:
                         row.status = DeviceStatus.UNKNOWN
+            return connected
 
     async def telemetry(self, code: str, limit: int = 60) -> dict[str, object]:
         data = await self.request("GET", f"/devices/{code}/telemetry?limit={limit}")

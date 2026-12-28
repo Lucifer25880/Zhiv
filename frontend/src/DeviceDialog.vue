@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { X, LoaderCircle, Trash2 } from '@lucide/vue'
 import { statusNames, sourceNames } from './types'
 import { ApiError, createApi } from './api'
@@ -54,13 +54,18 @@ const metricPoints = computed(() => telemetry.value?.points.flatMap(point => {
 }) ?? [])
 watch(metricNames, names => { if (!names.includes(selectedMetric.value)) selectedMetric.value = names[0] || '' })
 let telemetryController: AbortController | undefined
-async function loadTelemetry(id: number) {
+let telemetryTimer: ReturnType<typeof setInterval> | undefined
+const currentStatus = computed(() => telemetry.value?.status ?? props.device?.status ?? 'unknown')
+async function loadTelemetry(id: number, quiet = false) {
+  if (quiet && telemetryController) return
   telemetryController?.abort()
   const controller = new AbortController()
   telemetryController = controller
-  telemetry.value = null; telemetryError.value = ''
-  try { telemetry.value = await api.telemetry(id, controller.signal) }
+  if (!quiet) telemetry.value = null
+  telemetryError.value = ''
+  try { const result = await api.telemetry(id, controller.signal); if (!controller.signal.aborted) telemetry.value = result }
   catch { if (!controller.signal.aborted) telemetryError.value = '监测数据加载失败' }
+  finally { if (telemetryController === controller) telemetryController = undefined }
 }
 const form = ref<DeviceInput>({ code: '', name: '', workshop: '', status: 'offline', source: 'simulated' })
 const titles = { create: '新增设备', edit: '编辑设备', detail: '设备详情', delete: '删除设备' } as const
@@ -72,8 +77,13 @@ watch(() => props.mode, async mode => {
   diagnosis.value = null
   diagnosisError.value = ''
   observation.value = ''
+  clearInterval(telemetryTimer)
   telemetryController?.abort()
-  if (mode === 'detail' && props.device) void loadTelemetry(props.device.id)
+  telemetryController = undefined
+  if (mode === 'detail' && props.device) {
+    void loadTelemetry(props.device.id)
+    if (props.device.source === 'external' || props.device.source === 'simulated') telemetryTimer = setInterval(() => { if (props.device && !document.hidden) void loadTelemetry(props.device.id, true) }, 2000)
+  }
   if (!mode) {
     dialog.value?.close()
     return
@@ -86,6 +96,8 @@ watch(() => props.mode, async mode => {
   await nextTick()
   if (dialog.value && !dialog.value.open && props.mode) dialog.value.showModal()
 })
+
+onBeforeUnmount(() => { clearInterval(telemetryTimer); telemetryController?.abort(); diagnosisController?.abort() })
 
 function cancel(event: Event) {
   event.preventDefault()

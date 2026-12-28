@@ -271,3 +271,5 @@ async def test_device_count_is_not_limited_to_the_search_page(
     assert summary.ok
     counts = json.loads(result.content)["data"]
     assert counts["total"] == 11 and counts["counts"] == {"online": 11, "offline": 0, "unknown": 0}
+    assert counts["by_source"]["manual"] == counts["counts"]
+    assert counts["gateway_connected"] is None

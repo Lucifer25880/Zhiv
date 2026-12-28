@@ -37,6 +37,8 @@ let listController: AbortController | undefined
 let healthController: AbortController | undefined
 let detailController: AbortController | undefined
 let toastTimer: ReturnType<typeof setTimeout> | undefined
+let liveTimer: ReturnType<typeof setInterval> | undefined
+let liveController: AbortController | undefined
 
 const pageNumber = computed(() => cursors.value.length)
 const items = computed(() => page.value.items)
@@ -61,6 +63,7 @@ function notify(message: string) {
 }
 
 async function load(targetCursors = cursors.value, allowEmptyPrevious = false): Promise<void> {
+  liveController?.abort()
   detailController?.abort()
   listController?.abort()
   const controller = new AbortController()
@@ -85,6 +88,17 @@ async function load(targetCursors = cursors.value, allowEmptyPrevious = false): 
   } finally {
     if (listController === controller) loading.value = false
   }
+}
+
+async function refreshLivePage() {
+  if (modelPage.value || chatPage.value || loading.value || busy.value || mode.value || document.hidden || liveController) return
+  const controller = new AbortController()
+  liveController = controller
+  try {
+    const result = await api.list({ limit: limit.value, cursor: cursors.value.at(-1), ...applied.value }, controller.signal)
+    if (!controller.signal.aborted && !modelPage.value && !chatPage.value && !mode.value) page.value = result
+  } catch { /* Keep the last visible page during temporary connectivity failures. */ }
+  finally { if (liveController === controller) liveController = undefined }
 }
 
 async function refreshHealth() {
@@ -191,10 +205,10 @@ function syncPage() {
   chatPage.value = window.location.hash === '#chat'
   if (!modelPage.value && !chatPage.value) void load()
 }
-onMounted(() => { void load(); void refreshHealth(); window.addEventListener('hashchange', syncPage) })
+onMounted(() => { void load(); void refreshHealth(); window.addEventListener('hashchange', syncPage); liveTimer = setInterval(refreshLivePage, 2000) })
 onBeforeUnmount(() => {
   window.removeEventListener('hashchange', syncPage)
-  listController?.abort(); healthController?.abort(); detailController?.abort(); clearTimeout(toastTimer)
+  clearInterval(liveTimer); liveController?.abort(); listController?.abort(); healthController?.abort(); detailController?.abort(); clearTimeout(toastTimer)
 })
 </script>
 

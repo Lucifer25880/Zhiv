@@ -27,6 +27,7 @@ async def read_telemetry(
         "device_code": device.code,
         "name": device.name,
         "source": device.source,
+        "status": device.status.value,
         "source_ref": device.source_ref,
         "mode": "historical" if device.source in {"metropt", "uconn"} else device.source,
         "points": [],

@@ -34,14 +34,14 @@ class DeviceRepository:
             query = query.where(Device.workshop == workshop)
         return list((await self.session.scalars(query.order_by(Device.id).limit(limit + 1))).all())
 
-    async def count_by_status(self, workshop: str | None) -> dict[str, int]:
-        query = select(Device.status, func.count()).where(Device.deleted_at.is_(None))
+    async def count_by_source_status(self, workshop: str | None) -> dict[str, dict[str, int]]:
+        query = select(Device.source, Device.status, func.count()).where(Device.deleted_at.is_(None))
         if workshop is not None:
             query = query.where(Device.workshop == workshop)
-        counts = {"online": 0, "offline": 0, "unknown": 0}
-        counts.update(
-            (status, count) for status, count in await self.session.execute(query.group_by(Device.status))
-        )
+        counts: dict[str, dict[str, int]] = {}
+        for source, status, count in await self.session.execute(query.group_by(Device.source, Device.status)):
+            bucket = counts.setdefault(source, {"online": 0, "offline": 0, "unknown": 0})
+            bucket[status] = count
         return counts
 
     async def add(self, device: Device) -> None:

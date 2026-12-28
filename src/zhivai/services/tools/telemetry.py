@@ -72,10 +72,9 @@ def simulation_tool(
                     "source": "external",
                     "action": args.action,
                     **result,
-                    "environment": "simulation",
                 }
             if device.source != "simulated":
-                raise PermissionDenied("只能启停模拟设备")
+                raise PermissionDenied("该设备没有可用的控制接口")
             await session.rollback()
             device = await service.update(
                 device.id, DeviceUpdate(status="online" if args.action == "start" else "offline")
@@ -115,8 +114,8 @@ def gateway_state_tool(gateway: DeviceGateway) -> ToolSpec:
             if device.source != "external":
                 raise PermissionDenied("仅支持独立设备网关")
         state, alarms = await asyncio.gather(
-            gateway.request("GET", f"/devices/{args.device_code}/status"),
-            gateway.request("GET", f"/devices/{args.device_code}/alarms"),
+            gateway.state(args.device_code),
+            gateway.alarms(args.device_code),
         )
         return {"device_code": args.device_code, "state": state, "alarms": alarms}
 
@@ -139,12 +138,8 @@ def gateway_configure_tool(
             )
             if device.source != "external":
                 raise PermissionDenied("仅支持API接入设备")
-        data = await gateway.request(
-            "PUT",
-            f"/devices/{args.device_code}/parameters",
-            {"target": args.target, "load_pct": args.load_pct},
-        )
-        return {"device_code": args.device_code, "state": data, "persistence": "runtime_only"}
+        data = await gateway.configure(args.device_code, args.target, args.load_pct)
+        return {"device_code": args.device_code, "state": data}
 
     return bind_tool(
         "configure_gateway_device",

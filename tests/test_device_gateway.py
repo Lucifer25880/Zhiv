@@ -28,6 +28,8 @@ async def test_external_fleet_control_and_telemetry(app: FastAPI, client: httpx.
             read = await client.get(f"/api/v1/devices/{asset['id']}/telemetry")
             assert read.status_code == 200
             assert "flow_m3_h" in read.json()["points"][-1]["metrics"]
+            assert "environment" not in read.json()
+            assert fleet[0]["environment"] == "simulation"
             await remote.post(f"/api/v1/devices/{code}/faults/leak")
             assert (await remote.get(f"/api/v1/devices/{code}/alarms")).json()[0]["fault"] == "leak"
             authorize = AsyncMock()
@@ -39,10 +41,11 @@ async def test_external_fleet_control_and_telemetry(app: FastAPI, client: httpx.
                     gateway_configure_tool(gateway, authorize),
                 ]
             )
-            _, result = await registry.run(
+            stopped, result = await registry.run(
                 ToolCall("stop", "control_device", json.dumps({"device_code": code, "action": "stop"}))
             )
             assert result.ok
+            assert "environment" not in json.loads(stopped.content)["data"]
             assert (await remote.get(f"/api/v1/devices/{code}/status")).json()["status"] == "offline"
             assert (await client.get(f"/api/v1/devices/{asset['id']}")).json()["status"] == "offline"
             stopped_telemetry = (await client.get(f"/api/v1/devices/{asset['id']}/telemetry")).json()
@@ -57,7 +60,9 @@ async def test_external_fleet_control_and_telemetry(app: FastAPI, client: httpx.
                 ToolCall("state", "get_gateway_device_state", json.dumps({"device_code": code}))
             )
             assert summary.ok and json.loads(state.content)["data"]["alarms"][0]["fault"] == "leak"
-            _, configured = await registry.run(
+            state_data = json.loads(state.content)["data"]["state"]
+            assert "environment" not in state_data and "supported_faults" not in state_data
+            configuration, configured = await registry.run(
                 ToolCall(
                     "cfg",
                     "configure_gateway_device",
@@ -65,6 +70,7 @@ async def test_external_fleet_control_and_telemetry(app: FastAPI, client: httpx.
                 )
             )
             assert configured.ok
+            assert "environment" not in json.loads(configuration.content)["data"]["state"]
             assert (await remote.get(f"/api/v1/devices/{code}/parameters")).json()["target"] == 100
             assert authorize.await_count == 2
             assert (

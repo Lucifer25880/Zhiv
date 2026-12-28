@@ -41,9 +41,8 @@ async def read_telemetry(
         remote = await gateway.telemetry(device.code, limit=min(60, hours * 60))
         result.update(
             points=remote["points"],
-            note="设备接口最近采样，每秒更新。",
+            note="设备接口最近采样。",
             mode="external",
-            environment=remote.get("environment", "simulation"),
         )
         return result
     if device.source == "simulated":

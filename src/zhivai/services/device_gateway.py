@@ -21,6 +21,47 @@ class RemoteDevice(BaseModel):
     status: DeviceStatus
 
 
+class RemoteParameters(BaseModel):
+    target: float
+    load_pct: float
+
+
+class RemoteDeviceState(RemoteDevice):
+    type: str
+    condition: str
+    fault: str | None
+    updated_at: str
+    runtime_seconds: int
+    cycles: int
+    parameters: RemoteParameters
+    target_label: str
+    target_unit: str
+    target_min: float
+    target_max: float
+    metrics: dict[str, float]
+
+
+class RemoteAlarm(BaseModel):
+    fault: str
+    acknowledged: bool
+
+
+class RemoteMetric(BaseModel):
+    mean: float
+    min: float
+    max: float
+
+
+class RemoteSample(BaseModel):
+    observed_at: str
+    samples: int
+    metrics: dict[str, RemoteMetric]
+
+
+class RemoteTelemetry(BaseModel):
+    points: list[RemoteSample]
+
+
 class DeviceGateway:
     def __init__(
         self,
@@ -82,9 +123,24 @@ class DeviceGateway:
 
     async def telemetry(self, code: str, limit: int = 60) -> dict[str, object]:
         data = await self.request("GET", f"/devices/{code}/telemetry?limit={limit}")
-        if not isinstance(data, dict) or not isinstance(data.get("points"), list):
-            raise ServiceUnavailable("设备监测返回格式无效")
-        return data
+        try:
+            return RemoteTelemetry.model_validate(data).model_dump(mode="json")
+        except ValueError as exc:
+            raise ServiceUnavailable("设备监测返回格式无效") from exc
+
+    async def state(self, code: str) -> dict[str, object]:
+        data = await self.request("GET", f"/devices/{code}/status")
+        return RemoteDeviceState.model_validate(data).model_dump(mode="json")
+
+    async def alarms(self, code: str) -> list[dict[str, object]]:
+        data = await self.request("GET", f"/devices/{code}/alarms")
+        return [RemoteAlarm.model_validate(item).model_dump(mode="json") for item in data]
+
+    async def configure(self, code: str, target: float, load_pct: float) -> dict[str, object]:
+        data = await self.request(
+            "PUT", f"/devices/{code}/parameters", {"target": target, "load_pct": load_pct}
+        )
+        return RemoteDeviceState.model_validate(data).model_dump(mode="json")
 
     async def command(self, code: str, action: str) -> dict[str, object]:
         data = await self.request("POST", f"/devices/{code}/commands/{action}")

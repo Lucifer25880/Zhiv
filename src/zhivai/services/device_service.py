@@ -59,7 +59,7 @@ class DeviceService:
         if self.gateway:
             await self.gateway.sync()
         device = await self.repo.get_by_code(code)
-        if device is None or (self.gateway is not None and device.source in {"manual", "simulated"}):
+        if device is None or (self.gateway is not None and device.source != "external"):
             raise DeviceNotFound()
         return DeviceRead.model_validate(device)
 

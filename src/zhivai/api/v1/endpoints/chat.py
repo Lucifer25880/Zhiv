@@ -167,13 +167,18 @@ async def _answer(message: str, request: Request) -> ChatResult:
                 device_status_tool(factory, cache, gateway),
                 device_search_tool(factory, cache, gateway),
                 device_count_tool(factory, gateway),
-                knowledge_tool(retrieval),
+                knowledge_tool(retrieval, gateway_mode=gateway is not None),
                 telemetry_tool(factory, cache, gateway),
                 simulation_tool(factory, cache, authorize_write, gateway),
             ]
             if gateway is not None:
                 specs.extend([gateway_state_tool(gateway), gateway_configure_tool(gateway, authorize_write)])
             tools = ToolRegistry(specs)
-            return await chat_with_tools(OpenAIToolProvider(client, settings.llm_model), tools, message)
+            return await chat_with_tools(
+                OpenAIToolProvider(client, settings.llm_model),
+                tools,
+                message,
+                gateway_mode=gateway is not None,
+            )
     except (APIError, ValueError) as exc:
         raise ServiceUnavailable() from exc

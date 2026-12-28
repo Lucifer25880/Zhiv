@@ -37,11 +37,12 @@ async def chat_with_tools(
     max_calls_per_step: int = 8,
     max_tokens: int = 1024,
     stream: bool = False,
+    gateway_mode: bool = False,
 ) -> ChatResult:
     if max_steps < 0 or max_calls_per_step < 1 or max_tokens < 1 or not question.strip():
         raise ValueError("聊天步数、工具数、输出预算或输入无效")
     messages: list[ToolMessage] = [
-        Message("system", system_prompt("tool_chat", 7)),
+        Message("system", system_prompt("tool_chat", 8 if gateway_mode else 7)),
         Message("user", question),
     ]
     executions: list[ToolExecution] = []

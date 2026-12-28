@@ -103,6 +103,7 @@ def device_count_tool(
             "observed_at": datetime.now(UTC).isoformat(),
             "gateway_connected": gateway_online,
             "status_semantics": "已注册设备状态来自本次网关同步。" if gateway else "设备台账登记状态。",
+            **({"control_commands": ["start", "stop"], "parameter_configuration": True} if gateway else {}),
         }
 
     return bind_tool(

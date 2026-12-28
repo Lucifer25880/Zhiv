@@ -5,11 +5,18 @@ import httpx
 from fastapi import FastAPI
 
 from zhiv_sim.main import create_app
-from zhivai.llm.tool_contracts import ToolCall
+from zhivai.llm.tool_contracts import ToolCall, ToolTurn
+from zhivai.services.chat import chat_with_tools
 from zhivai.services.device_gateway import DeviceGateway
-from zhivai.services.tools.device_status import device_count_tool
+from zhivai.services.tools.device_status import device_count_tool, device_status_tool
+from zhivai.services.tools.knowledge import knowledge_tool
 from zhivai.services.tools.registry import ToolRegistry
-from zhivai.services.tools.telemetry import gateway_configure_tool, gateway_state_tool, simulation_tool
+from zhivai.services.tools.telemetry import (
+    gateway_configure_tool,
+    gateway_state_tool,
+    simulation_tool,
+    telemetry_tool,
+)
 
 
 async def test_external_fleet_control_and_telemetry(app: FastAPI, client: httpx.AsyncClient) -> None:
@@ -48,8 +55,24 @@ async def test_external_fleet_control_and_telemetry(app: FastAPI, client: httpx.
                     gateway_state_tool(gateway),
                     device_count_tool(app.state.session_factory, gateway),
                     gateway_configure_tool(gateway, authorize),
+                    telemetry_tool(app.state.session_factory, app.state.device_cache, gateway),
+                    device_status_tool(app.state.session_factory, app.state.device_cache, gateway),
+                    knowledge_tool(None, gateway_mode=True),
                 ]
             )
+            provider = AsyncMock()
+            provider.turn.return_value = ToolTurn("当前设备通过网关控制。", finish_reason="stop")
+            await chat_with_tools(provider, registry, "哪些设备能控制？", gateway_mode=True)
+            messages, definitions = provider.turn.await_args.args
+            assert "本地模拟" not in messages[0].content
+            assert all(
+                "本地模拟" not in definition.description and "演示" not in definition.description
+                for definition in definitions
+            )
+            _, old_status = await registry.run(
+                ToolCall("old", "get_device_status", '{"device_code":"ZH-A-000099"}')
+            )
+            assert not old_status.ok
             stopped, result = await registry.run(
                 ToolCall("stop", "control_device", json.dumps({"device_code": code, "action": "stop"}))
             )
@@ -64,6 +87,7 @@ async def test_external_fleet_control_and_telemetry(app: FastAPI, client: httpx.
             assert counted.ok and data["gateway_connected"] is True
             assert data["by_source"]["external"] == {"online": 23, "offline": 9, "unknown": 0}
             assert data["total"] == 32 and set(data["by_source"]) == {"external"}
+            assert data["control_commands"] == ["start", "stop"]
             assert data["observed_at"]
 
             state, summary = await registry.run(

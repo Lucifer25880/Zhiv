@@ -35,13 +35,37 @@ _DEMO_CHUNKS = (
     ),
 )
 
+_GATEWAY_CHUNKS = (
+    Chunk(
+        chunk_id="gateway-01",
+        doc_id="equipment-integration-guide",
+        tenant_id="local",
+        version="v1",
+        text="平台管理已通过设备网关注册的设备。设备状态由网关同步，网关连接状态与设备运行状态分别记录。设备处于停止状态时仍可在控制接口可用的情况下接收启动指令。",
+    ),
+    Chunk(
+        chunk_id="gateway-02",
+        doc_id="equipment-integration-guide",
+        tenant_id="local",
+        version="v1",
+        text="设备控制接口支持启动、停止和工况参数调整。下发控制前明确设备编号与操作，调整参数时先查询允许范围，执行结果以设备接口确认为准。",
+    ),
+    Chunk(
+        chunk_id="gateway-03",
+        doc_id="equipment-integration-guide",
+        tenant_id="local",
+        version="v1",
+        text="故障诊断需要结合设备告警、工况参数、带采样时间的传感器数据和现场观察。通用运维说明不能替代具体设备的监测证据或厂商手册。",
+    ),
+)
+
 
 class KnowledgeArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
 
 
-def knowledge_tool(retrieval: RetrievalService | None) -> ToolSpec:
+def knowledge_tool(retrieval: RetrievalService | None, *, gateway_mode: bool = False) -> ToolSpec:
     ready = False
     lock = asyncio.Lock()
 
@@ -51,11 +75,11 @@ def knowledge_tool(retrieval: RetrievalService | None) -> ToolSpec:
             raise ServiceUnavailable()
         async with lock:
             if not ready:
-                await retrieval.upsert(_DEMO_CHUNKS)
+                await retrieval.upsert(_GATEWAY_CHUNKS if gateway_mode else _DEMO_CHUNKS)
                 ready = True
         hits = await retrieval.search(args.query, k=2, filters={"tenant_id": "local"})
         return {
-            "source": "本地演示知识库",
+            "source": "平台设备接入操作说明" if gateway_mode else "本地演示知识库",
             "hits": [
                 {"chunk_id": hit.chunk_id, "doc_id": hit.doc_id, "text": hit.text, "score": hit.score}
                 for hit in hits
@@ -64,7 +88,9 @@ def knowledge_tool(retrieval: RetrievalService | None) -> ToolSpec:
 
     return bind_tool(
         "search_knowledge",
-        "按自然语言检索本地演示运维资料并返回原文；不查询实时设备状态。",
+        "检索设备接入操作说明和通用运维资料；当前设备数量、状态和控制能力请使用设备工具。"
+        if gateway_mode
+        else "按自然语言检索本地演示运维资料并返回原文；不查询实时设备状态。",
         KnowledgeArgs,
         search,
     )

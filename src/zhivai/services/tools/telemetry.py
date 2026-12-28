@@ -46,7 +46,7 @@ def telemetry_tool(
 
     return bind_tool(
         "get_device_telemetry",
-        "查询设备传感器数据与来源。历史数据默认查询末尾6小时；API接入设备返回近期采样，本地模拟设备返回当前读数。",
+        "查询已接入设备的近期传感器采样及采样时间。" if gateway else "查询设备传感器数据及来源。",
         TelemetryArgs,
         get_data,
     )
@@ -89,7 +89,9 @@ def simulation_tool(
 
     return bind_tool(
         "control_device",
-        "按用户明确指令启动或停止指定可控设备，支持API接入和本地模拟设备，历史设备仅可查询。",
+        "按用户明确指令通过设备接口启动或停止已接入的指定设备。"
+        if gateway
+        else "按用户明确指令启动或停止指定可控设备。",
         SimulationArgs,
         control,
     )

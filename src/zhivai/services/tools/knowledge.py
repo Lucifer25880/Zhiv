@@ -41,7 +41,11 @@ _GATEWAY_CHUNKS = (
         doc_id="equipment-integration-guide",
         tenant_id="local",
         version="v1",
-        text="平台管理已通过设备网关注册的设备。设备状态由网关同步，网关连接状态与设备运行状态分别记录。设备处于停止状态时仍可在控制接口可用的情况下接收启动指令。",
+        text=(
+            "平台管理已通过设备网关注册的设备。网关状态字段 online 表示运行中，"
+            "offline 表示已停止，unknown 表示状态未知。网关连接状态单独记录。"
+            "设备处于停止状态时仍可在控制接口可用的情况下接收启动指令。"
+        ),
     ),
     Chunk(
         chunk_id="gateway-02",

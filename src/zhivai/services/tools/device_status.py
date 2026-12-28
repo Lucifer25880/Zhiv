@@ -102,7 +102,12 @@ def device_count_tool(
             "source": "已注册设备与API网关状态" if gateway else "设备台账",
             "observed_at": datetime.now(UTC).isoformat(),
             "gateway_connected": gateway_online,
-            "status_semantics": "已注册设备状态来自本次网关同步。" if gateway else "设备台账登记状态。",
+            "status_semantics": (
+                "本设备网关的状态约定：online=运行中，offline=已停止，unknown=状态未知。"
+                "gateway_connected 仅表示网关同步连接是否成功，设备停止时仍可尝试启动。"
+                if gateway
+                else "设备台账登记状态。"
+            ),
             **({"control_commands": ["start", "stop"], "parameter_configuration": True} if gateway else {}),
         }
 

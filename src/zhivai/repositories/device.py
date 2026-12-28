@@ -21,9 +21,17 @@ class DeviceRepository:
         return (await self.session.scalars(query)).one_or_none()
 
     async def page(
-        self, *, limit: int, cursor: int | None, q: str | None, workshop: str | None
+        self,
+        *,
+        limit: int,
+        cursor: int | None,
+        q: str | None,
+        workshop: str | None,
+        external_only: bool = False,
     ) -> list[Device]:
         query = select(Device).where(Device.deleted_at.is_(None))
+        if external_only:
+            query = query.where(Device.source == "external")
         if cursor is not None:
             query = query.where(Device.id > cursor)
         if q is not None:
@@ -34,8 +42,12 @@ class DeviceRepository:
             query = query.where(Device.workshop == workshop)
         return list((await self.session.scalars(query.order_by(Device.id).limit(limit + 1))).all())
 
-    async def count_by_source_status(self, workshop: str | None) -> dict[str, dict[str, int]]:
+    async def count_by_source_status(
+        self, workshop: str | None, *, external_only: bool = False
+    ) -> dict[str, dict[str, int]]:
         query = select(Device.source, Device.status, func.count()).where(Device.deleted_at.is_(None))
+        if external_only:
+            query = query.where(Device.source == "external")
         if workshop is not None:
             query = query.where(Device.workshop == workshop)
         counts: dict[str, dict[str, int]] = {}

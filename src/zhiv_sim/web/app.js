@@ -63,6 +63,8 @@ async function refreshDetail() {
 async function refresh() {if(busy)return;try{fleet=await api('/devices');if(!selected)selected=fleet[0]?.code;renderFleet();$('connection').className='connection';$('connection').textContent='● API 在线';await refreshDetail()}catch(e){$('connection').className='connection bad';$('connection').textContent='● 连接失败';$('notice').textContent=e.message}}
 async function mutate(path,method='POST',body) {if(busy||!selected)return;busy=true;$('notice').textContent='';try{await api('/devices/'+selected+path,method,body);editing=false}catch(e){$('notice').textContent=e.message}finally{busy=false;await refresh()}}
 $('search').oninput=renderFleet;$('refresh').onclick=refresh
+api('/profiles').then(profiles=>{$('new-kind').replaceChildren(...Object.entries(profiles).map(([kind,name])=>new Option(name,kind)))}).catch(e=>{$('notice').textContent=e.message})
+$('provision').onclick=async()=>{if(busy||!$('new-kind').value)return;busy=true;try{const d=await api('/devices','POST',{kind:$('new-kind').value});selected=d.code;editing=false;requestVersion++;$('search').value='';$('notice').textContent='已创建设备 '+d.code}catch(e){$('notice').textContent=e.message}finally{busy=false;await refresh()}}
 for(const button of document.querySelectorAll('[data-command]'))button.onclick=()=>mutate('/commands/'+button.dataset.command)
 $('parameters').oninput=()=>editing=true
 $('parameters').onsubmit=e=>{e.preventDefault();mutate('/parameters','PUT',{target:Number($('target').value),load_pct:Number($('load').value)})}

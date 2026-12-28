@@ -25,7 +25,9 @@ class DeviceService:
     ) -> DeviceListOut:
         if self.gateway:
             await self.gateway.sync()
-        rows = await self.repo.page(limit=limit, cursor=cursor, q=q, workshop=workshop)
+        rows = await self.repo.page(
+            limit=limit, cursor=cursor, q=q, workshop=workshop, external_only=self.gateway is not None
+        )
         return DeviceListOut(
             items=[DeviceRead.model_validate(row) for row in rows[:limit]],
             next_cursor=rows[limit - 1].id if len(rows) > limit else None,
@@ -56,11 +58,13 @@ class DeviceService:
         if self.gateway:
             await self.gateway.sync()
         device = await self.repo.get_by_code(code)
-        if device is None:
+        if device is None or (self.gateway is not None and device.source in {"manual", "simulated"}):
             raise DeviceNotFound()
         return DeviceRead.model_validate(device)
 
     async def create(self, payload: DeviceCreate) -> DeviceRead:
+        if self.gateway is not None:
+            raise PermissionDenied("请通过设备网关注册设备")
         device = Device(
             code=payload.code,
             name=payload.name,
@@ -104,7 +108,5 @@ class DeviceService:
         async with self.cache.lock(device_id):
             async with self.session.begin():
                 device = await self._require(device_id, for_update=True)
-                if device.source == "external":
-                    raise PermissionDenied("外部设备由设备网关管理")
                 device.deleted_at = utc_time()
             await self.cache.invalidate(device_id)

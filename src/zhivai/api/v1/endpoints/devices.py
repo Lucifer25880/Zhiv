@@ -11,7 +11,8 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from zhivai.api.deps import get_device_service, require_read, require_write
 from zhivai.core.exceptions import ServiceUnavailable
 from zhivai.core.model_settings import ModelConfigurations
-from zhivai.schemas.device import DeviceCreate, DeviceListOut, DeviceRead, DeviceUpdate
+from zhivai.schemas.device import DeviceCode, DeviceCreate, DeviceListOut, DeviceRead, DeviceUpdate
+from zhivai.services.device_gateway import RemoteDevice
 from zhivai.services.device_service import DeviceService
 from zhivai.services.diagnosis import DiagnosisResult, diagnose_device
 from zhivai.services.telemetry import read_telemetry
@@ -38,6 +39,25 @@ async def create_device(payload: DeviceCreate, response: Response, service: Serv
     response.headers["Location"] = f"/api/v1/devices/{device.id}"
     response.headers["ETag"] = _etag(device)
     return device
+
+
+class DeviceEnrollment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: DeviceCode
+
+
+@router.get("/discovery", dependencies=[Depends(require_read)])
+async def discover_devices(service: ServiceDep) -> list[RemoteDevice]:
+    if service.gateway is None:
+        raise ServiceUnavailable("尚未配置设备网关")
+    return await service.gateway.discover()
+
+
+@router.post("/enroll", status_code=201, dependencies=[Depends(require_write)])
+async def enroll_device(payload: DeviceEnrollment, service: ServiceDep) -> DeviceRead:
+    if service.gateway is None:
+        raise ServiceUnavailable("尚未配置设备网关")
+    return await service.gateway.enroll(payload.code)
 
 
 @router.get(

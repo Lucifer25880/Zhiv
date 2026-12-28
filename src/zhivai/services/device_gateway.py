@@ -8,10 +8,10 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from zhivai.core.exceptions import ServiceUnavailable
+from zhivai.core.exceptions import DeviceCodeDuplicated, DeviceNotFound, ServiceUnavailable
 from zhivai.db.models import Device
 from zhivai.domain.device import DeviceStatus
-from zhivai.schemas.device import DeviceCode, DeviceName, Workshop
+from zhivai.schemas.device import DeviceCode, DeviceName, DeviceRead, Workshop
 
 
 class RemoteDevice(BaseModel):
@@ -100,18 +100,7 @@ class DeviceGateway:
                 for item in remote:
                     seen.add(item.code)
                     row = existing.get(item.code)
-                    if row is None:
-                        session.add(
-                            Device(
-                                code=item.code,
-                                name=item.name,
-                                workshop=item.workshop,
-                                status=item.status,
-                                source="external",
-                                source_ref=self.base_url,
-                            )
-                        )
-                    elif row.source == "external" and row.deleted_at is None:
+                    if row is not None and row.source == "external" and row.deleted_at is None:
                         row.status = item.status
                         row.name = item.name
                         row.workshop = item.workshop
@@ -120,6 +109,40 @@ class DeviceGateway:
                     if row.source == "external" and row.code not in seen and row.deleted_at is None:
                         row.status = DeviceStatus.UNKNOWN
             return connected
+
+    async def discover(self) -> list[RemoteDevice]:
+        try:
+            remote = [RemoteDevice.model_validate(item) for item in await self.request("GET", "/devices")]
+        except (ValueError, TypeError) as exc:
+            raise ServiceUnavailable("设备目录返回格式无效") from exc
+        async with self.factory() as session:
+            rows = (await session.scalars(select(Device))).all()
+        occupied = {row.code for row in rows if row.source != "external" or row.deleted_at is None}
+        return [item for item in remote if item.code not in occupied]
+
+    async def enroll(self, code: str) -> DeviceRead:
+        async with self.lock:
+            try:
+                remote = RemoteDevice.model_validate(await self.request("GET", f"/devices/{code}/status"))
+            except ValueError as exc:
+                raise ServiceUnavailable("设备接口返回格式无效") from exc
+            if remote.code != code:
+                raise DeviceNotFound()
+            async with self.factory.begin() as session:
+                row = (await session.scalars(select(Device).where(Device.code == code))).one_or_none()
+                if row is not None and (row.deleted_at is None or row.source != "external"):
+                    raise DeviceCodeDuplicated()
+                if row is None:
+                    row = Device(code=code, source="external")
+                    session.add(row)
+                row.name = remote.name
+                row.workshop = remote.workshop
+                row.status = remote.status
+                row.source_ref = self.base_url
+                row.deleted_at = None
+                await session.flush()
+                await session.refresh(row)
+                return DeviceRead.model_validate(row)
 
     async def telemetry(self, code: str, limit: int = 60) -> dict[str, object]:
         data = await self.request("GET", f"/devices/{code}/telemetry?limit={limit}")

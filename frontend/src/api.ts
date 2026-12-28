@@ -47,6 +47,8 @@ export function createApi(token: () => string) {
     create(payload: DeviceInput) {
       return request<Device>('/devices', { method: 'POST', body: JSON.stringify(payload) })
     },
+    discover(signal?: AbortSignal) { return request<DeviceInput[]>('/devices/discovery', { signal }) },
+    enroll(code: string) { return request<Device>('/devices/enroll', { method: 'POST', body: JSON.stringify({ code }) }) },
     update(id: number, payload: Omit<DeviceInput, 'code' | 'source'>) {
       return request<Device>(`/devices/${id}`, { method: 'PATCH', body: JSON.stringify(payload) })
     },

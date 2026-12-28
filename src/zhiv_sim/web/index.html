@@ -4,7 +4,7 @@
 <body>
 <header class="bar"><div class="brand"><span class="mark">∿</span><div><strong>Zhiv 设备控制室</strong><small>独立工业设备模拟器</small></div></div><div class="links"><span id="connection" class="connection">连接中</span><a href="/docs" target="_blank">API 文档 ↗</a></div></header>
 <main>
-  <div class="fleet-head"><div><h1>设备运行总览</h1><div id="summary" class="summary" aria-live="polite"></div></div><button id="refresh">刷新设备</button></div>
+  <div class="fleet-head"><div><h1>设备运行总览</h1><div id="summary" class="summary" aria-live="polite"></div></div><div class="controls"><select id="new-kind" aria-label="新增设备类型"></select><button id="provision" class="primary">新增设备</button><button id="refresh">刷新设备</button></div></div>
   <div class="layout">
     <aside class="fleet"><label class="search"><span>筛选设备</span><input id="search" placeholder="设备编号、名称或车间"></label><div id="devices" class="devices"></div></aside>
     <section class="detail" aria-label="设备控制">

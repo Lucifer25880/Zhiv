@@ -157,8 +157,8 @@ async function save(payload: DeviceInput) {
   busy.value = true
   try {
     if (mode.value === 'create') {
-      await api.create(payload)
-      notify('设备已新增')
+      await api.enroll(payload.code)
+      notify('设备已接入')
     } else if (mode.value === 'edit' && selected.value) {
       const { name, workshop, status } = payload
       await api.update(selected.value.id, { name, workshop, status })
@@ -280,7 +280,7 @@ onBeforeUnmount(() => {
                   <td data-label="所属车间">{{ device.workshop }}</td>
                   <td data-label="状态"><span :class="['status', `status-${device.status}`]"><i></i>{{ statusNames[device.status] }}</span></td>
                   <td data-label="最后更新" class="date-cell">{{ formatDate(device.updated_at) }}</td>
-                  <td data-label="操作"><div class="row-actions"><button class="text-button" @click="openDevice(device, 'detail')">详情</button><button class="text-button" @click="openDevice(device, 'edit')">编辑</button><button class="text-button danger-text" @click="confirmDelete(device)" aria-label="删除设备" :title="`删除 ${device.name}`"><Trash2 :size="16" /></button></div></td>
+                  <td data-label="操作"><div class="row-actions"><button class="text-button" @click="openDevice(device, 'detail')">详情</button><button v-if="device.source !== 'external'" class="text-button" @click="openDevice(device, 'edit')">编辑</button><button class="text-button danger-text" @click="confirmDelete(device)" :aria-label="device.source === 'external' ? '解除接入' : '删除设备'" :title="device.source === 'external' ? `解除接入 ${device.name}` : `删除 ${device.name}`"><Trash2 :size="16" /></button></div></td>
                 </tr>
               </tbody>
             </table>

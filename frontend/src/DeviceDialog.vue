@@ -67,11 +67,30 @@ async function loadTelemetry(id: number, quiet = false) {
   catch { if (!controller.signal.aborted) telemetryError.value = '监测数据加载失败' }
   finally { if (telemetryController === controller) telemetryController = undefined }
 }
-const form = ref<DeviceInput>({ code: '', name: '', workshop: '', status: 'offline', source: 'simulated' })
+const form = ref<DeviceInput>({ code: '', name: '', workshop: '', status: 'unknown' })
+const candidates = ref<DeviceInput[]>([])
+const discoveryLoading = ref(false)
+const discoveryError = ref('')
+let discoveryController: AbortController | undefined
+const candidate = computed(() => candidates.value.find(item => item.code === form.value.code))
+
+async function discover() {
+  discoveryController?.abort()
+  const controller = new AbortController()
+  discoveryController = controller
+  discoveryLoading.value = true
+  discoveryError.value = ''
+  candidates.value = []
+  form.value.code = ''
+  try { candidates.value = await api.discover(controller.signal) }
+  catch (error) { if (!controller.signal.aborted) discoveryError.value = error instanceof ApiError ? error.message : '设备发现失败' }
+  finally { if (discoveryController === controller) discoveryLoading.value = false }
+}
 const titles = { create: '新增设备', edit: '编辑设备', detail: '设备详情', delete: '删除设备' } as const
-const title = computed(() => props.mode ? titles[props.mode] : '')
+const title = computed(() => props.mode === 'delete' && props.device?.source === 'external' ? '解除设备接入' : props.mode ? titles[props.mode] : '')
 
 watch(() => props.mode, async mode => {
+  discoveryController?.abort()
   diagnosisController?.abort()
   diagnosisLoading.value = false
   diagnosis.value = null
@@ -88,7 +107,10 @@ watch(() => props.mode, async mode => {
     dialog.value?.close()
     return
   }
-  if (mode === 'create') form.value = { code: '', name: '', workshop: '', status: 'offline', source: 'simulated' }
+  if (mode === 'create') {
+    form.value = { code: '', name: '', workshop: '', status: 'unknown' }
+    void discover()
+  }
   if (mode === 'edit' && props.device) {
     const { code, name, workshop, status } = props.device
     form.value = { code, name, workshop, status }
@@ -97,7 +119,7 @@ watch(() => props.mode, async mode => {
   if (dialog.value && !dialog.value.open && props.mode) dialog.value.showModal()
 })
 
-onBeforeUnmount(() => { clearInterval(telemetryTimer); telemetryController?.abort(); diagnosisController?.abort() })
+onBeforeUnmount(() => { clearInterval(telemetryTimer); telemetryController?.abort(); diagnosisController?.abort(); discoveryController?.abort() })
 
 function cancel(event: Event) {
   event.preventDefault()
@@ -105,6 +127,10 @@ function cancel(event: Event) {
 }
 
 function submit() {
+  if (props.mode === 'create') {
+    if (candidate.value) emit('save', candidate.value)
+    return
+  }
   emit('save', {
     ...form.value,
     code: form.value.code.trim(),
@@ -127,11 +153,23 @@ function dateLabel(value: string) {
       </header>
       <div v-if="error" class="notice notice-error" role="alert">{{ error }}</div>
 
-      <form v-if="mode === 'create' || mode === 'edit'" @submit.prevent="submit">
+      <form v-if="mode === 'create'" @submit.prevent="submit">
+        <div class="form-grid">
+          <label class="field"><span>接入方式</span><input value="工业设备网关 · HTTP API" disabled /></label>
+          <label class="field"><span>待接入设备</span><select v-model="form.code" required :disabled="busy || discoveryLoading || !candidates.length"><option value="">{{ discoveryLoading ? '正在发现设备…' : '请选择设备' }}</option><option v-for="item in candidates" :key="item.code" :value="item.code">{{ item.name }} · {{ item.code }}</option></select></label>
+          <button class="button button-secondary" type="button" :disabled="busy || discoveryLoading" @click="discover">刷新设备列表</button>
+          <p v-if="discoveryError" class="result-bad" role="alert">{{ discoveryError }}</p>
+          <p v-else-if="!discoveryLoading && !candidates.length">暂无待接入设备，请先在设备网关配置设备，再刷新列表。</p>
+          <dl v-if="candidate" class="detail-grid"><dt>设备编号</dt><dd>{{ candidate.code }}</dd><dt>设备名称</dt><dd>{{ candidate.name }}</dd><dt>所属车间</dt><dd>{{ candidate.workshop }}</dd><dt>当前状态</dt><dd>{{ statusNames[candidate.status] }}</dd></dl>
+        </div>
+        <footer class="dialog-footer"><button type="button" class="button button-secondary" :disabled="busy" @click="emit('close')">取消</button><button class="button button-primary" :disabled="busy || !candidate || discoveryLoading" type="submit"><LoaderCircle v-if="busy" :size="16" class="spin" />{{ busy ? '接入中' : '确认接入' }}</button></footer>
+      </form>
+
+      <form v-else-if="mode === 'edit'" @submit.prevent="submit">
         <div class="form-grid">
           <label class="field">
             <span>设备编号 <span class="required">*</span></span>
-            <input v-model="form.code" required pattern="ZH-[A-Z]-[0-9]{6}" maxlength="11" :disabled="mode === 'edit' || busy" placeholder="ZH-A-000001" />
+            <input v-model="form.code" required pattern="ZH-[A-Z]-[0-9]{6}" maxlength="11" disabled placeholder="ZH-A-000001" />
             <small>编号格式 ZH-A-000001，创建后固定。</small>
           </label>
           <label class="field">
@@ -142,10 +180,9 @@ function dateLabel(value: string) {
             <span>所属车间 <span class="required">*</span></span>
             <input v-model="form.workshop" required maxlength="32" :disabled="busy" placeholder="例如 泵站 A" />
           </label>
-          <label v-if="mode === 'create'" class="field"><span>设备来源</span><select v-model="form.source"><option value="simulated">模拟设备</option><option value="manual">手工台账</option></select></label>
           <label class="field">
             <span>运行状态 <span class="required">*</span></span>
-            <select v-model="form.status" :disabled="busy || (mode === 'edit' && (device?.source === 'metropt' || device?.source === 'uconn'))">
+            <select v-model="form.status" :disabled="busy || device?.source === 'metropt' || device?.source === 'uconn'">
               <option v-for="(label, value) in statusNames" :key="value" :value="value">{{ label }}</option>
             </select>
           </label>
@@ -196,11 +233,11 @@ function dateLabel(value: string) {
             <p>{{ diagnosis.work_order.description }}</p>
           </section>
         </details>
-        <footer class="dialog-footer"><button class="button button-secondary" @click="emit('close')">返回列表</button><button class="button button-primary" @click="emit('edit')">编辑设备</button></footer>
+        <footer class="dialog-footer"><button class="button button-secondary" @click="emit('close')">返回列表</button><button v-if="device.source !== 'external'" class="button button-primary" @click="emit('edit')">编辑设备</button></footer>
       </template>
 
       <template v-else-if="mode === 'delete' && device">
-        <div class="delete-warning"><Trash2 :size="25" /><div><strong>{{ device.name }}</strong><p>{{ device.code }} 将从设备台账中移除，设备记录会在数据库中保留。</p></div></div>
+        <div class="delete-warning"><Trash2 :size="25" /><div><strong>{{ device.name }}</strong><p>{{ device.code }} {{ device.source === 'external' ? '将从平台解除接入，可通过设备网关重新注册。' : '将从设备台账中移除，设备记录会在数据库中保留。' }}</p></div></div>
         <footer class="dialog-footer">
           <button class="button button-secondary" :disabled="busy" @click="emit('close')">取消</button>
           <button class="button button-danger" :disabled="busy" @click="emit('remove')"><LoaderCircle v-if="busy" :size="16" class="spin" />确认删除</button>

@@ -286,3 +286,12 @@ class Fleet:
                 )
                 machine.tick()
                 self.devices[code] = machine
+
+    def add(self, kind: str) -> Machine:
+        profile = PROFILES[kind]
+        index = 1 + sum(machine.kind == kind for machine in self.devices.values())
+        code = f"ZH-G-{len(self.devices) + 1:06d}"
+        machine = Machine(code, kind, index, False, Parameters(target=profile.nominal, load_pct=75))
+        machine.tick()
+        self.devices[code] = machine
+        return machine

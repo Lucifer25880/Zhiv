@@ -87,7 +87,9 @@ def device_count_tool(
     async def count(args: DeviceCountArgs) -> dict[str, object]:
         gateway_online = await gateway.sync() if gateway else None
         async with factory() as session:
-            by_source = await DeviceRepository(session).count_by_source_status(args.workshop)
+            by_source = await DeviceRepository(session).count_by_source_status(
+                args.workshop, external_only=gateway is not None
+            )
         counts = {
             status: sum(row[status] for row in by_source.values())
             for status in ("online", "offline", "unknown")
@@ -97,10 +99,10 @@ def device_count_tool(
             "total": sum(counts.values()),
             "by_source": by_source,
             "workshop": args.workshop,
-            "source": "设备台账与API网关状态",
+            "source": "已注册设备与API网关状态" if gateway else "设备台账",
             "observed_at": datetime.now(UTC).isoformat(),
             "gateway_connected": gateway_online,
-            "status_semantics": "API接入设备状态来自本次网关同步；手工台账为登记状态，历史设备未知。",
+            "status_semantics": "已注册设备状态来自本次网关同步。" if gateway else "设备台账登记状态。",
         }
 
     return bind_tool(

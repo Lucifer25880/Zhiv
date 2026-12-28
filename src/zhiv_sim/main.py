@@ -1,6 +1,7 @@
 """Standalone HTTP API and operator workstation for simulated equipment."""
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -9,12 +10,22 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
-from zhiv_sim.fleet import Fleet, Machine, Parameters
+from zhiv_sim.fleet import PROFILES, Fleet, Machine, Parameters
 
 
-def create_app() -> FastAPI:
+class NewMachine(BaseModel):
+    kind: str
+
+
+def create_app(registry_path: Path | None = None) -> FastAPI:
     fleet = Fleet()
+    provisioned: list[str] = []
+    if registry_path is not None and registry_path.exists():
+        provisioned = json.loads(registry_path.read_text(encoding="utf-8"))
+        for kind in provisioned:
+            fleet.add(kind)
 
     async def run() -> None:
         while True:
@@ -47,6 +58,22 @@ def create_app() -> FastAPI:
     @app.get("/api/v1/devices")
     async def devices() -> list[dict[str, object]]:
         return [machine.snapshot() for machine in fleet.devices.values()]
+
+    @app.get("/api/v1/profiles")
+    async def profiles() -> dict[str, str]:
+        return {kind: profile.name for kind, profile in PROFILES.items()}
+
+    @app.post("/api/v1/devices", status_code=201)
+    async def provision(payload: NewMachine) -> dict[str, object]:
+        if payload.kind not in PROFILES:
+            raise HTTPException(422, "未知设备类型")
+        if registry_path is not None:
+            registry_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = registry_path.with_suffix(".tmp")
+            temporary.write_text(json.dumps([*provisioned, payload.kind]), encoding="utf-8")
+            temporary.replace(registry_path)
+        provisioned.append(payload.kind)
+        return fleet.add(payload.kind).snapshot()
 
     @app.get("/api/v1/devices/{code}")
     @app.get("/api/v1/devices/{code}/status")
@@ -140,4 +167,4 @@ def create_app() -> FastAPI:
     return app
 
 
-app = create_app()
+app = create_app(Path("data/simulator-devices.json"))

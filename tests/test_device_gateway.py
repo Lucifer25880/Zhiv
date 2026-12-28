@@ -13,6 +13,11 @@ from zhivai.services.tools.telemetry import gateway_configure_tool, gateway_stat
 
 
 async def test_external_fleet_control_and_telemetry(app: FastAPI, client: httpx.AsyncClient) -> None:
+    legacy = await client.post(
+        "/api/v1/devices",
+        json={"code": "ZH-A-000099", "name": "旧台账", "workshop": "旧车间", "status": "online"},
+    )
+    assert legacy.status_code == 201
     external = create_app()
     transport = httpx.ASGITransport(app=external)
     async with httpx.AsyncClient(transport=transport, base_url="http://simulator") as remote:
@@ -21,6 +26,10 @@ async def test_external_fleet_control_and_telemetry(app: FastAPI, client: httpx.
         try:
             fleet = (await remote.get("/api/v1/devices")).json()
             assert len(fleet) == 32 and len({item["type"] for item in fleet}) == 8
+            assert (await client.get("/api/v1/devices")).json()["items"] == []
+            assert len((await client.get("/api/v1/devices/discovery")).json()) == 32
+            for item in fleet:
+                await gateway.enroll(item["code"])
             listed = (await client.get("/api/v1/devices", params={"limit": 100})).json()["items"]
             assert len(listed) == 32 and all(item["source"] == "external" for item in listed)
             code = "ZH-G-000001"
@@ -54,6 +63,7 @@ async def test_external_fleet_control_and_telemetry(app: FastAPI, client: httpx.
             data = json.loads(counts.content)["data"]
             assert counted.ok and data["gateway_connected"] is True
             assert data["by_source"]["external"] == {"online": 23, "offline": 9, "unknown": 0}
+            assert data["total"] == 32 and set(data["by_source"]) == {"external"}
             assert data["observed_at"]
 
             state, summary = await registry.run(
@@ -78,5 +88,18 @@ async def test_external_fleet_control_and_telemetry(app: FastAPI, client: httpx.
             ).status_code == 422
             assert (await remote.post(f"/api/v1/devices/{code}/alarms/ack")).status_code == 200
             assert (await remote.delete(f"/api/v1/devices/{code}/faults")).status_code == 204
+            new = (await remote.post("/api/v1/devices", json={"kind": "pump"})).json()
+            discovered = (await client.get("/api/v1/devices/discovery")).json()
+            assert [item["code"] for item in discovered] == [new["code"]]
+            assert len((await client.get("/api/v1/devices", params={"limit": 100})).json()["items"]) == 32
+            enrolled = await client.post("/api/v1/devices/enroll", json={"code": new["code"]})
+            assert enrolled.status_code == 201 and enrolled.json()["status"] == "offline"
+            assert (
+                await client.post("/api/v1/devices/enroll", json={"code": new["code"]})
+            ).status_code == 409
+            assert (await client.delete(f"/api/v1/devices/{enrolled.json()['id']}")).status_code == 204
+            assert (
+                await client.post("/api/v1/devices/enroll", json={"code": new["code"]})
+            ).status_code == 201
         finally:
             app.state.gateway = None

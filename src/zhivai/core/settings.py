@@ -13,6 +13,8 @@ from typing import Literal, Self
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from zhivai.llm.providers import ProviderId
+
 
 class Settings(BaseSettings):
     """应用配置。字段名即环境变量名（大小写不敏感）。"""
@@ -40,6 +42,7 @@ class Settings(BaseSettings):
 
     # 模型接入（阶段 2 起使用）
     llm_api_key: SecretStr | None = None
+    llm_provider: ProviderId = "bailian"
     llm_base_url: str | None = None
     llm_model: str | None = None
     llm_context_window: int | None = Field(None, gt=0)

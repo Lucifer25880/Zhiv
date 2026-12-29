@@ -10,8 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from zhivai.core.settings import Settings
 from zhivai.db.models import ModelConfiguration
+from zhivai.llm.providers import PROVIDERS, ProviderId
 
-BAILIAN_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+BAILIAN_URL = PROVIDERS["bailian"].base_url
 ChatModel = Annotated[
     str,
     StringConstraints(
@@ -25,6 +26,7 @@ class ModelCredential(BaseModel):
     model_config = ConfigDict(extra="forbid")
     api_key: SecretStr | None = None
     use_saved_key: bool = False
+    provider: ProviderId = "bailian"
 
     @field_validator("api_key")
     @classmethod
@@ -50,26 +52,36 @@ class ModelCredential(BaseModel):
     def resolve(self, settings: Settings) -> SecretStr:
         if self.api_key is not None:
             return self.api_key
-        if settings.llm_base_url == BAILIAN_URL and settings.llm_api_key:
+        if settings.llm_provider == self.provider and settings.llm_api_key:
             return settings.llm_api_key
-        raise ValueError("尚未保存百炼 API Key")
+        raise ValueError("尚未保存此服务商的 API Key")
 
 
 class ModelSettingsInput(ModelCredential):
     chat_model: ChatModel
     embedding_model: EmbeddingModel = "text-embedding-v4"
+    embedding_api_key: SecretStr | None = None
+
+    @field_validator("embedding_api_key")
+    @classmethod
+    def validate_embedding_key(cls, value: SecretStr | None) -> SecretStr | None:
+        return cls.validate_key(value)
 
     def apply(self, settings: Settings) -> Settings:
         key = self.resolve(settings)
+        embedding_key = (
+            key if self.provider == "bailian" else self.embedding_api_key or settings.embedding_api_key
+        )
         return settings.model_copy(
             update={
                 "llm_api_key": key,
-                "llm_base_url": BAILIAN_URL,
+                "llm_provider": self.provider,
+                "llm_base_url": PROVIDERS[self.provider].base_url,
                 "llm_model": self.chat_model,
                 "llm_context_window": None,
                 "llm_input_price_usd": None,
                 "llm_output_price_usd": None,
-                "embedding_api_key": key,
+                "embedding_api_key": embedding_key,
                 "embedding_base_url": BAILIAN_URL,
                 "embedding_model": self.embedding_model,
                 "embedding_dimensions": 1024,
@@ -90,16 +102,23 @@ class ModelSettingsView(BaseModel):
     base_url: str = BAILIAN_URL
     chat_models: tuple[ChatModel, ...] = ()
     embedding_dimensions: int = 1024
+    provider: ProviderId = "bailian"
+    providers: dict[ProviderId, str] = {key: spec.label for key, spec in PROVIDERS.items()}
+    provider_urls: dict[ProviderId, str] = {key: spec.base_url for key, spec in PROVIDERS.items()}
+    embedding_key_configured: bool = False
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
-        configured = settings.llm_base_url == BAILIAN_URL and bool(settings.llm_api_key)
+        configured = bool(settings.llm_api_key)
         return cls(
             chat_model=settings.llm_model if configured else None,
             embedding_model=cast(EmbeddingModel, settings.embedding_model)
             if configured
             else "text-embedding-v4",
             key_configured=configured,
+            provider=settings.llm_provider if configured else "bailian",
+            base_url=PROVIDERS[settings.llm_provider].base_url if configured else BAILIAN_URL,
+            embedding_key_configured=bool(settings.embedding_api_key),
         )
 
 
@@ -131,6 +150,8 @@ class ModelConfigurations:
                     "api_key": SecretStr(row.api_key),
                     "chat_model": row.chat_model,
                     "embedding_model": row.embedding_model,
+                    "provider": row.provider,
+                    "embedding_api_key": row.embedding_api_key,
                 }
             ).apply(base)
 
@@ -145,6 +166,12 @@ class ModelConfigurations:
                 session.add(row)
             row.api_key = settings.llm_api_key.get_secret_value()
             row.chat_model = settings.llm_model
+            row.provider = settings.llm_provider
+            row.embedding_api_key = (
+                settings.embedding_api_key.get_secret_value()
+                if settings.embedding_api_key and settings.llm_provider != "bailian"
+                else None
+            )
             row.embedding_model = settings.embedding_model
             await session.commit()
         response.set_cookie(

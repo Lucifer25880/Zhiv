@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from zhivai.llm.contracts import Message
+from zhivai.llm.contracts import Message, Usage
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +26,7 @@ class ToolTurn:
     text: str
     calls: tuple[ToolCall, ...] = ()
     finish_reason: str | None = None
+    usage: Usage | None = None
 
 
 @dataclass(frozen=True, slots=True)

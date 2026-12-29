@@ -18,12 +18,16 @@ class Capability:
     supports_stream: bool = True
     supports_tools: bool | None = None
     supports_json: bool | None = None
+    supports_vision: bool | None = None
+    supports_parallel_tools: bool | None = None
+    max_output_tokens: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Usage:
     prompt_tokens: int
     completion_tokens: int
+    cached_tokens: int = 0
 
     def __post_init__(self) -> None:
         if self.prompt_tokens < 0 or self.completion_tokens < 0:

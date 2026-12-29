@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 2 / p2-13 流式输出**。运维问答支持 SSE 增量输出、工具进度和停止生成。
+> 当前进度：**阶段 2 / p2-14 模型 API 接入**。运维问答支持四家模型服务商、流式工具调用及统一重试策略。
 
 ---
 
@@ -381,7 +381,7 @@ uv run python scripts/bench_retrieval.py --size 20000 200000 --output evals/retr
 
 ## 下一节
 
-**阶段 2 / p2-14 模型 API 接入**。
+**阶段 2 / p2-15 成本、延迟与模型路由**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。
 
@@ -419,6 +419,12 @@ uv run python scripts/import_device_data.py --simulate --metropt data/metropt.zi
 
 `POST /api/v1/chat/stream` 通过 SSE 转发上游模型的实际文本增量，依次提供 `meta`、`delta`、`reset`（工具轮次开始）、`tool_start`、`tool_result`、`done` 或 `error` 事件。响应关闭代理缓冲并发送心跳。网页用 Fetch、TextDecoder 和分帧缓冲读取事件，支持停止生成，服务端关闭上游流并保存已收到的内容和取消状态。已执行的设备指令不随生成取消而撤销。完整 JSON 问答接口保留；同一已完成问答 ID 可重放结果，避免重复工具调用。服务日志记录首个文本增量时间和总耗时。
 
+
+## 多服务商模型接入（P2-14）
+
+模型配置页面支持阿里云百炼、OpenAI、DeepSeek 和 Anthropic。服务地址由后端注册表固定，用户输入各服务商自己的密钥并选定模型，Agent 通过 `llm/gateway.py` 构建适配器。百炼、OpenAI、DeepSeek 使用 Chat Completions 协议，Anthropic 使用原生 Messages 协议。数据库迁移保留原有百炼配置；切换其他对话服务商时可以沿用独立的百炼向量服务密钥。连接测试验证工具调用和向量维度。
+
+网关按鉴权、请求错误、限流、额度、超时、网络、过载和服务错误分类，最多尝试三次，使用指数退避、抖动及 `Retry-After`；已向前端发送文本后发生中断时不自动重试。连接超时 10 秒、读取间隔 30 秒、Agent 总预算 120 秒。日志记录请求 ID、厂商、模型、重试次数、耗时及上游实际返回的 Token 用量。自动跨厂商路由在 P2-15 实现。
 
 ## 独立工业设备模拟器
 

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from zhivai.api.deps import get_device_service, require_read, require_write
 from zhivai.core.exceptions import ServiceUnavailable
 from zhivai.core.model_settings import ModelConfigurations
+from zhivai.llm.gateway import model_provider
 from zhivai.schemas.device import DeviceCode, DeviceCreate, DeviceListOut, DeviceRead, DeviceUpdate
 from zhivai.services.device_gateway import RemoteDevice
 from zhivai.services.device_service import DeviceService
@@ -131,6 +132,13 @@ async def device_diagnosis(
     if not settings.llm_api_key or not settings.llm_model or not settings.llm_base_url:
         raise ServiceUnavailable("请先配置对话模型")
     try:
+        if settings.llm_provider == "anthropic":
+            async with model_provider(
+                settings.llm_provider, settings.llm_model, settings.llm_api_key.get_secret_value()
+            ) as provider:
+                return await diagnose_device(
+                    None, settings.llm_model, device, telemetry, payload.observation, provider=provider
+                )
         async with AsyncOpenAI(
             api_key=settings.llm_api_key.get_secret_value(),
             base_url=settings.llm_base_url,

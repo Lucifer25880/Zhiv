@@ -7,6 +7,7 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel, ConfigDict
 
 from zhivai.core.structured import StructuredOutputError, extract_structured
+from zhivai.llm.tool_contracts import ToolProvider
 from zhivai.schemas.device import DeviceRead
 from zhivai.schemas.diagnosis import DiagnosisReport
 from zhivai.schemas.workorder import WorkOrderDraft
@@ -34,11 +35,13 @@ class DiagnosisResult(DiagnosisOutput):
 
 
 async def diagnose_device(
-    client: AsyncOpenAI,
+    client: AsyncOpenAI | None,
     model: str,
     device: DeviceRead,
     telemetry: dict[str, object],
     observation: str,
+    *,
+    provider: ToolProvider | None = None,
 ) -> DiagnosisResult:
     points = cast(list[dict[str, object]], telemetry["points"])
     evidence = {f"sensor-{index}": point for index, point in enumerate(points, start=1)}
@@ -72,6 +75,7 @@ async def diagnose_device(
                 prompt=_PROMPT,
                 data=data,
                 check=check,
+                provider=provider,
             )
             return DiagnosisResult(
                 report=output.report,

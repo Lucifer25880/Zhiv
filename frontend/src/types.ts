@@ -38,6 +38,7 @@ export interface Health {
 }
 
 export type ChatModel = string
+export type ProviderId = 'bailian' | 'openai' | 'deepseek' | 'anthropic'
 export type EmbeddingModel = 'text-embedding-v4' | 'text-embedding-v3' | 'qwen3.7-text-embedding'
 export interface ModelSettings {
   chat_model: ChatModel | null
@@ -47,14 +48,20 @@ export interface ModelSettings {
   base_url: string
   chat_models: ChatModel[]
   embedding_dimensions: number
+  provider: ProviderId
+  providers: Record<ProviderId, string>
+  provider_urls: Record<ProviderId, string>
+  embedding_key_configured: boolean
 }
 export interface ModelCredential {
+  provider: ProviderId
   api_key?: string
   use_saved_key?: boolean
 }
 export interface ModelSettingsInput extends ModelCredential {
   chat_model: ChatModel
   embedding_model: EmbeddingModel
+  embedding_api_key?: string
 }
 export interface ChatResult {
   answer: string

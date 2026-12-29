@@ -4,10 +4,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, omit
 from openai.types.chat import ChatCompletionMessageParam, ChatCompletionToolParam
 
-from zhivai.llm.contracts import Message
+from zhivai.llm.contracts import Message, Usage
 from zhivai.llm.tool_contracts import ToolCall, ToolDefinition, ToolMessage, ToolResultMessage, ToolTurn
 
 
@@ -50,11 +50,16 @@ class _Fragment:
 
 class OpenAIToolProvider:
     def __init__(
-        self, client: AsyncOpenAI, model: str, on_delta: Callable[[str], None] | None = None
+        self,
+        client: AsyncOpenAI,
+        model: str,
+        on_delta: Callable[[str], None] | None = None,
+        extra_body: dict[str, object] | None = None,
     ) -> None:
         self.client = client
         self.model = model
         self.on_delta = on_delta
+        self.extra_body = extra_body
 
     async def turn(
         self,
@@ -80,10 +85,11 @@ class OpenAIToolProvider:
             response = await self.client.chat.completions.create(
                 model=self.model,
                 messages=_messages(messages),
-                tools=schemas,
-                tool_choice=choice,
+                tools=schemas or omit,
+                tool_choice=choice if schemas else omit,
                 max_tokens=max_tokens,
                 n=1,
+                extra_body=self.extra_body,
             )
             if not response.choices:
                 raise ValueError("模型响应缺少候选")
@@ -93,22 +99,45 @@ class OpenAIToolProvider:
                 if call.type != "function":
                     raise ValueError("不支持的工具类型")
                 calls.append(ToolCall(call.id, call.function.name, call.function.arguments))
-            return ToolTurn(selection.message.content or "", tuple(calls), selection.finish_reason)
+            response_usage = response.usage
+            cached = (
+                response_usage.prompt_tokens_details.cached_tokens
+                if response_usage and response_usage.prompt_tokens_details
+                else None
+            )
+            return ToolTurn(
+                selection.message.content or "",
+                tuple(calls),
+                selection.finish_reason,
+                Usage(response_usage.prompt_tokens, response_usage.completion_tokens, cached or 0)
+                if response_usage
+                else None,
+            )
 
         response_stream = await self.client.chat.completions.create(
             model=self.model,
             messages=_messages(messages),
-            tools=schemas,
-            tool_choice=choice,
+            tools=schemas or omit,
+            tool_choice=choice if schemas else omit,
             max_tokens=max_tokens,
             n=1,
             stream=True,
+            stream_options={"include_usage": True},
+            extra_body=self.extra_body,
         )
         parts: list[str] = []
         fragments: dict[int, _Fragment] = {}
         finish_reason: str | None = None
+        usage: Usage | None = None
         async with response_stream:
             async for chunk in response_stream:
+                if chunk.usage is not None:
+                    cached = (
+                        chunk.usage.prompt_tokens_details.cached_tokens
+                        if chunk.usage.prompt_tokens_details
+                        else None
+                    )
+                    usage = Usage(chunk.usage.prompt_tokens, chunk.usage.completion_tokens, cached or 0)
                 if not chunk.choices:
                     continue
                 selection_delta = chunk.choices[0]
@@ -130,4 +159,5 @@ class OpenAIToolProvider:
             "".join(parts),
             tuple(ToolCall(slot.id, slot.name, slot.arguments) for _, slot in sorted(fragments.items())),
             finish_reason,
+            usage,
         )

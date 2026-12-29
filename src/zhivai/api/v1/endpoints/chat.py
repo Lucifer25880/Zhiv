@@ -24,7 +24,8 @@ from zhivai.core.model_settings import ModelConfigurations
 from zhivai.core.settings import Settings
 from zhivai.embedding.openai_provider import OpenAIEmbeddingProvider
 from zhivai.embedding.service import EmbeddingConfig, EmbeddingService
-from zhivai.llm.openai_tools import OpenAIToolProvider
+from zhivai.llm.gateway import model_provider
+from zhivai.llm.provider_errors import ProviderError
 from zhivai.services.chat import ChatEventSink, ChatResult, chat_with_tools
 from zhivai.services.chat_history import ChatHistory, ChatId, ConversationView, ImportHistory
 from zhivai.services.device_cache import DeviceCache
@@ -187,7 +188,9 @@ async def stream_chat(payload: ChatRequest, request: Request) -> StreamingRespon
                 outcome = "cancelled"
                 raise
             except Exception as exc:
-                message = "问答请求失败，请检查模型配置后重试。"
+                message = (
+                    exc.message if isinstance(exc, ZhivError) else "问答请求失败，请检查模型配置后重试。"
+                )
                 code = exc.code if isinstance(exc, ZhivError) else "CHAT_STREAM_FAILED"
                 logger.warning("chat_stream_failed type=%s", type(exc).__name__)
                 try:
@@ -241,12 +244,19 @@ async def _answer(message: str, request: Request, *, on_event: ChatEventSink | N
     cache = cast(DeviceCache, request.app.state.device_cache)
     try:
         async with AsyncExitStack() as stack:
-            client = await stack.enter_async_context(
-                AsyncOpenAI(
-                    base_url=settings.llm_base_url,
-                    api_key=settings.llm_api_key.get_secret_value(),
-                    timeout=30,
-                    max_retries=0,
+
+            def on_delta(text: str) -> None:
+                if on_event is not None:
+                    on_event("delta", {"text": text})
+
+            provider = await stack.enter_async_context(
+                model_provider(
+                    settings.llm_provider,
+                    settings.llm_model,
+                    settings.llm_api_key.get_secret_value(),
+                    on_delta=on_delta,
+                    openai_client=AsyncOpenAI,
+                    request_id=getattr(request.state, "request_id", None),
                 )
             )
             retrieval = None
@@ -298,17 +308,16 @@ async def _answer(message: str, request: Request, *, on_event: ChatEventSink | N
                 specs.extend([gateway_state_tool(gateway), gateway_configure_tool(gateway, authorize_write)])
             tools = ToolRegistry(specs)
 
-            def on_delta(text: str) -> None:
-                if on_event is not None:
-                    on_event("delta", {"text": text})
-
-            return await chat_with_tools(
-                OpenAIToolProvider(client, settings.llm_model, on_delta=on_delta),
-                tools,
-                message,
-                stream=on_event is not None,
-                gateway_mode=gateway is not None,
-                on_event=on_event,
-            )
+            async with asyncio.timeout(120):
+                return await chat_with_tools(
+                    provider,
+                    tools,
+                    message,
+                    stream=on_event is not None,
+                    gateway_mode=gateway is not None,
+                    on_event=on_event,
+                )
+    except TimeoutError as exc:
+        raise ProviderError("timeout", retryable=True) from exc
     except (APIError, ValueError) as exc:
         raise ServiceUnavailable() from exc

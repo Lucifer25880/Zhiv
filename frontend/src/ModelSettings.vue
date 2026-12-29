@@ -3,11 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowUpRight, CheckCircle2, ChevronDown, CircleAlert, Cpu, KeyRound, LoaderCircle, Plug, RefreshCw, Save, Search, X } from '@lucide/vue'
 import { ApiError, createApi } from './api'
 import { useSession } from './session'
-import type { ChatModel, EmbeddingModel, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput } from './types'
+import type { ChatModel, EmbeddingModel, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput, ProviderId } from './types'
 
 const session = useSession()
 const api = createApi(() => session.token)
 const settings = ref<ModelSettings | null>(null)
+const provider = ref<ProviderId>('bailian')
+const embeddingKeyDraft = ref('')
 const keyDraft = ref('')
 const replacing = ref(false)
 const chatModel = ref<ChatModel>('')
@@ -26,7 +28,8 @@ const notice = ref('')
 let loadController: AbortController | undefined
 let catalogController: AbortController | undefined
 
-const useSaved = computed(() => Boolean(settings.value?.key_configured && !replacing.value))
+const savedForProvider = computed(() => Boolean(settings.value?.key_configured && settings.value.provider === provider.value))
+const useSaved = computed(() => savedForProvider.value && !replacing.value)
 const hasCredential = computed(() => useSaved.value || Boolean(keyDraft.value.trim()))
 const canSubmit = computed(() => Boolean(settings.value && hasCredential.value && chatModel.value.trim()) && !busy.value && !loading.value)
 const filteredModels = computed(() => {
@@ -47,7 +50,17 @@ function confirmModel() {
 }
 
 function credential(): ModelCredential {
-  return useSaved.value ? { use_saved_key: true } : { api_key: keyDraft.value.trim() }
+  return useSaved.value ? { provider: provider.value, use_saved_key: true } : { provider: provider.value, api_key: keyDraft.value.trim() }
+}
+
+function changeProvider() {
+  keyDraft.value = ''
+  embeddingKeyDraft.value = ''
+  replacing.value = !savedForProvider.value
+  chatModel.value = savedForProvider.value ? settings.value?.chat_model || '' : ''
+  clearCatalog()
+  connection.value = null
+  if (savedForProvider.value) void fetchModels()
 }
 
 function clearCatalog() {
@@ -90,9 +103,11 @@ async function load() {
     const data = await api.modelSettings(controller.signal)
     if (controller.signal.aborted) return
     settings.value = data
+    provider.value = data.provider
     chatModel.value = data.chat_model || ''
     embeddingModel.value = data.embedding_model
     keyDraft.value = ''
+    embeddingKeyDraft.value = ''
     replacing.value = !data.key_configured
     connection.value = null
     clearCatalog()
@@ -105,7 +120,7 @@ async function load() {
 }
 
 function payload(): ModelSettingsInput {
-  return { chat_model: chatModel.value, embedding_model: embeddingModel.value, ...credential() }
+  return { chat_model: chatModel.value, embedding_model: embeddingModel.value, ...credential(), ...(provider.value !== 'bailian' && embeddingKeyDraft.value.trim() ? { embedding_api_key: embeddingKeyDraft.value.trim() } : {}) }
 }
 
 async function save() {
@@ -114,6 +129,7 @@ async function save() {
   try {
     settings.value = await api.saveModelSettings(payload())
     keyDraft.value = ''
+    embeddingKeyDraft.value = ''
     replacing.value = false
     notice.value = '模型配置已保存。'
   } catch (value) { error.value = messageOf(value) }
@@ -139,11 +155,11 @@ async function test() {
   finally { busy.value = null }
 }
 
-watch([chatModel, embeddingModel, keyDraft], () => { connection.value = null })
+watch([chatModel, embeddingModel, keyDraft, embeddingKeyDraft], () => { connection.value = null })
 watch(keyDraft, () => { if (replacing.value) clearCatalog() })
 watch(() => session.token, () => { void load() })
 onMounted(() => { void load() })
-onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); keyDraft.value = '' })
+onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); keyDraft.value = ''; embeddingKeyDraft.value = '' })
 </script>
 
 <template>
@@ -156,33 +172,35 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
       <form class="model-panel registry" @submit.prevent="save">
         <div class="model-panel-header">
           <div class="model-provider-icon"><Cpu :size="23"/></div>
-          <div><h2>阿里云百炼</h2><p>OpenAI 兼容接口 · 中国内地</p></div>
-          <span class="status" :class="settings?.key_configured ? 'status-online' : 'status-unknown'"><i/>{{ settings?.key_configured ? '密钥已配置' : '未配置密钥' }}</span>
+          <div><h2>{{ settings?.providers[provider] || '模型服务' }}</h2><p>{{ provider === 'anthropic' ? 'Messages API' : 'OpenAI 兼容接口' }}</p></div>
+          <span class="status" :class="savedForProvider ? 'status-online' : 'status-unknown'"><i/>{{ savedForProvider ? '密钥已配置' : '未配置密钥' }}</span>
         </div>
         <div class="model-panel-body"><div class="settings-section-heading"><KeyRound :size="17"/><h3>服务凭据</h3></div><div class="settings-fields">
+          <label class="field"><span>对话服务商</span><select v-model="provider" :disabled="Boolean(busy)" @change="changeProvider"><option v-for="(label, id) in settings?.providers" :key="id" :value="id">{{ label }}</option></select></label>
           <label class="field">
             <span>API Key</span>
             <div class="model-key-row">
               <input v-if="useSaved" type="password" value="saved-credential" aria-label="已保存的 API Key" readonly class="model-readonly"/>
-              <input v-else v-model="keyDraft" type="password" autocomplete="new-password" required :disabled="Boolean(busy)" placeholder="请输入百炼 API Key"/>
-              <button v-if="settings?.key_configured" type="button" class="button button-secondary" :disabled="Boolean(busy)" @click="replacing = !replacing; keyDraft = ''; clearCatalog(); if (!replacing) fetchModels()">{{ useSaved ? '更换密钥' : '取消更换' }}</button>
+              <input v-else v-model="keyDraft" type="password" autocomplete="new-password" required :disabled="Boolean(busy)" placeholder="请输入服务商 API Key"/>
+              <button v-if="savedForProvider" type="button" class="button button-secondary" :disabled="Boolean(busy)" @click="replacing = !replacing; keyDraft = ''; clearCatalog(); if (!replacing) fetchModels()">{{ useSaved ? '更换密钥' : '取消更换' }}</button>
             </div>
           </label>
           <label class="field">
             <span>服务地址</span>
-            <input :value="settings?.base_url || 'https://dashscope.aliyuncs.com/compatible-mode/v1'" readonly class="model-readonly"/>
+            <input :value="settings?.provider_urls[provider] || ''" readonly class="model-readonly"/>
           </label>
           </div><div class="settings-section-heading"><Cpu :size="17"/><h3>模型选择</h3></div><div class="settings-fields">
           <div class="field">
             <div class="model-list-heading"><label for="model-id">对话模型</label><button type="button" class="button button-secondary" :disabled="!hasCredential || Boolean(busy) || catalogLoading" @click="fetchModels"><LoaderCircle v-if="catalogLoading" class="spin" :size="15"/><RefreshCw v-else :size="15"/>获取模型列表</button></div>
             <button id="model-id" type="button" class="model-picker-trigger" :disabled="Boolean(busy) || !hasCredential" @click="openModelDialog"><span>{{ chatModel }}</span><ChevronDown :size="18"/></button>
-            <small v-if="hasCredential && !catalog.length && !catalogLoading">可手动输入模型 ID，或获取当前百炼模型目录。</small>
+            <small v-if="hasCredential && !catalog.length && !catalogLoading">可手动输入模型 ID，或获取当前服务商模型目录。</small>
             <small v-if="catalogError" class="result-bad">{{ catalogError }}</small>
           </div>
           <label class="field">
             <span>向量模型</span>
             <select v-model="embeddingModel" :disabled="!hasCredential || loading || Boolean(busy)"><option v-for="model in settings?.embedding_models || []" :key="model" :value="model">{{ model }}</option></select>
           </label>
+          <label v-if="provider !== 'bailian'" class="field"><span>百炼向量服务 API Key（可选）</span><input v-model="embeddingKeyDraft" type="password" autocomplete="new-password" :disabled="Boolean(busy)" :placeholder="settings?.embedding_key_configured ? '已配置，留空沿用' : '未配置时知识检索不可用'"/></label>
           </div>
           <div v-if="error" class="model-feedback model-error" role="alert"><CircleAlert :size="18"/>{{ error }}</div>
           <div v-if="notice" class="model-feedback model-success" role="status"><CheckCircle2 :size="18"/>{{ notice }} <a href="#chat">前往运维问答</a></div>
@@ -209,7 +227,7 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
           </div>
           <div v-else class="model-empty"><Plug :size="20"/><span>尚未执行本次连接测试</span></div>
         </section>
-        <section class="registry model-info">
+        <section v-if="provider === 'bailian'" class="registry model-info">
           <div class="info-title"><span class="info-icon"><ArrowUpRight :size="19"/></span><h2>账户与额度</h2></div>
           <p>前往阿里云管理账户与用量。</p>
           <a class="model-external" href="https://billing.aliyun.com/" target="_blank" rel="noopener noreferrer">费用与成本 <ArrowUpRight :size="15"/></a>
@@ -227,7 +245,7 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
           <button v-for="model in filteredModels" :key="model" type="button" class="model-picker-option" :class="{ 'model-picker-selected': model === modalSelection }" :aria-pressed="model === modalSelection" @click="modalSelection = model"><span>{{ model }}</span><CheckCircle2 v-if="model === modalSelection" :size="17"/></button>
           <p v-if="!filteredModels.length" class="model-picker-empty">未找到匹配的模型。</p>
         </div>
-        <div v-else class="model-picker-empty">{{ catalogLoading ? '正在读取百炼模型目录…' : '暂未获取模型目录，可手动填写。' }}</div>
+        <div v-else class="model-picker-empty">{{ catalogLoading ? '正在读取模型目录…' : '暂未获取模型目录，可手动填写。' }}</div>
         <label class="field model-picker-manual"><span>模型 ID</span><input v-model="modalSelection" maxlength="160" aria-label="选中的模型 ID" placeholder="输入或选择模型 ID"/></label>
         <footer class="dialog-footer"><button class="button button-secondary" type="button" @click="modelDialog?.close()">取消</button><button class="button button-primary" type="button" :disabled="!modalSelection.trim()" @click="confirmModel">确认选择</button></footer>
       </div>

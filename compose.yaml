@@ -41,6 +41,8 @@ services:
     command: ["uvicorn", "--app-dir", "src", "zhiv_sim.main:app", "--host", "0.0.0.0", "--port", "8001"]
     ports:
       - "127.0.0.1:8001:8001"
+    volumes:
+      - simulator_data:/app/data
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/api/v1/health', timeout=4)"]
       interval: 3s
@@ -66,3 +68,4 @@ services:
 
 volumes:
   mysql_data:
+  simulator_data:

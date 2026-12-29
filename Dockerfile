@@ -15,7 +15,7 @@ FROM python:3.12-slim AS runtime
 WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 RUN groupadd --gid 10001 zhivai && useradd --uid 10001 --gid zhivai --no-create-home zhivai \
-    && mkdir /app/model-config && chown zhivai:zhivai /app/model-config
+    && mkdir /app/model-config /app/data && chown zhivai:zhivai /app/model-config /app/data
 COPY --from=build /app/.venv /app/.venv
 COPY alembic.ini ./
 COPY migrations ./migrations

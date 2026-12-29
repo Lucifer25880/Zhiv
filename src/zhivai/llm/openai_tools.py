@@ -1,6 +1,6 @@
 """OpenAI-compatible Function Calling adapter, including streamed fragments."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -49,9 +49,12 @@ class _Fragment:
 
 
 class OpenAIToolProvider:
-    def __init__(self, client: AsyncOpenAI, model: str) -> None:
+    def __init__(
+        self, client: AsyncOpenAI, model: str, on_delta: Callable[[str], None] | None = None
+    ) -> None:
         self.client = client
         self.model = model
+        self.on_delta = on_delta
 
     async def turn(
         self,
@@ -110,7 +113,10 @@ class OpenAIToolProvider:
                     continue
                 selection_delta = chunk.choices[0]
                 delta = selection_delta.delta
-                parts.append(delta.content or "")
+                if delta.content:
+                    parts.append(delta.content)
+                    if self.on_delta is not None:
+                        self.on_delta(delta.content)
                 finish_reason = selection_delta.finish_reason or finish_reason
                 for call_delta in delta.tool_calls or []:
                     slot = fragments.setdefault(call_delta.index, _Fragment())
@@ -118,6 +124,8 @@ class OpenAIToolProvider:
                     if call_delta.function:
                         slot.name += call_delta.function.name or ""
                         slot.arguments += call_delta.function.arguments or ""
+        if finish_reason is None or finish_reason == "length":
+            raise ValueError("模型流式响应未完整结束")
         return ToolTurn(
             "".join(parts),
             tuple(ToolCall(slot.id, slot.name, slot.arguments) for _, slot in sorted(fragments.items())),

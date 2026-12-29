@@ -33,7 +33,7 @@ class TurnConflict(ZhivError):
 class TurnView(BaseModel):
     id: str
     question: str
-    status: Literal["pending", "completed", "failed"]
+    status: Literal["pending", "completed", "failed", "cancelled"]
     result: ChatResult | None = None
     error: str | None = None
     source: str
@@ -67,12 +67,14 @@ class ImportHistory(BaseModel):
 
 def _turn_view(turn: ChatTurnRecord) -> TurnView:
     result = ChatResult.model_validate(turn.result) if turn.result is not None else None
-    status: Literal["pending", "completed", "failed"] = "pending"
+    status: Literal["pending", "completed", "failed", "cancelled"] = "pending"
     error = turn.error
     if turn.status == "completed":
         status = "completed"
     elif turn.status == "failed":
         status = "failed"
+    elif turn.status == "cancelled":
+        status = "cancelled"
     elif turn.updated_at < utc_time() - timedelta(minutes=10):
         status = "failed"
         error = "请求未完成，请重新发送。"
@@ -154,6 +156,7 @@ class ChatHistory:
             if (
                 existing.conversation_id == conversation_id
                 and existing.question == question
+                and existing.status == "completed"
                 and existing.result
             ):
                 return ChatResult.model_validate(existing.result)
@@ -182,14 +185,24 @@ class ChatHistory:
         return None
 
     async def finish(
-        self, conversation_id: str, turn_id: str, result: ChatResult | None, error: str | None = None
+        self,
+        conversation_id: str,
+        turn_id: str,
+        result: ChatResult | None,
+        error: str | None = None,
+        *,
+        cancelled: bool = False,
     ) -> None:
         conversation = await self._conversation(conversation_id)
         turn = await self.session.get(ChatTurnRecord, turn_id)
         if conversation is None or turn is None or turn.conversation_id != conversation_id:
             raise ConversationNotFound()
+        if turn.status != "pending":
+            return
         turn.result = result.model_dump(mode="json") if result is not None else None
-        turn.status = "completed" if result is not None else "failed"
+        turn.status = (
+            "cancelled" if cancelled else "completed" if result is not None and error is None else "failed"
+        )
         turn.error = error
         conversation.updated_at = utc_time()
         await self.session.commit()

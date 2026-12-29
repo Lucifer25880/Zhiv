@@ -1,4 +1,4 @@
-import type { ChatConversationRecord, ChatResult, Device, DeviceDiagnosis, DeviceInput, DevicePage, DeviceQuery, DeviceTelemetry, Health, ImportedConversation, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput } from './types'
+import type { ChatConversationRecord, ChatResult, ChatStreamEvent, Device, DeviceDiagnosis, DeviceInput, DevicePage, DeviceQuery, DeviceTelemetry, Health, ImportedConversation, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput } from './types'
 
 interface ErrorBody {
   code?: string
@@ -13,7 +13,7 @@ export class ApiError extends Error {
 }
 
 export function createApi(token: () => string) {
-  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  async function requestRaw(path: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers)
     const key = token()
     if (key) headers.set('Authorization', `Bearer ${key}`)
@@ -25,6 +25,11 @@ export function createApi(token: () => string) {
       throw new ApiError(response.status, body.code || `HTTP_${response.status}`,
         body.message || `请求失败 (${response.status})`, body.request_id)
     }
+    return response
+  }
+
+  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const response = await requestRaw(path, init)
     if (response.status === 204) return undefined as T
     return await response.json() as T
   }
@@ -59,6 +64,41 @@ export function createApi(token: () => string) {
     },
     chat(message: string, conversation_id: string, turn_id: string) {
       return request<ChatResult>('/chat', { method: 'POST', body: JSON.stringify({ message, conversation_id, turn_id }) })
+    },
+    async chatStream(message: string, conversation_id: string, turn_id: string, signal: AbortSignal, onEvent: (event: ChatStreamEvent) => void): Promise<ChatResult> {
+      const response = await requestRaw('/chat/stream', {
+        method: 'POST', headers: { Accept: 'text/event-stream' },
+        body: JSON.stringify({ message, conversation_id, turn_id }), signal,
+      })
+      if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream')) throw new Error('服务未返回事件流')
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      try {
+        while (true) {
+          const { value, done } = await reader.read()
+          buffer += decoder.decode(value, { stream: !done })
+          let separator = /\r?\n\r?\n/.exec(buffer)
+          while (separator) {
+            const frame = buffer.slice(0, separator.index)
+            buffer = buffer.slice(separator.index + separator[0].length)
+            const lines = frame.split(/\r?\n/)
+            const event = lines.find(line => line.startsWith('event:'))?.slice(6).trim()
+            const data = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5).replace(/^ /, '')).join('\n')
+            if (event && data) {
+              const message = { event, data: JSON.parse(data) } as ChatStreamEvent
+              onEvent(message)
+              if (message.event === 'done') return message.data
+              if (message.event === 'error') throw new ApiError(503, message.data.code, message.data.message)
+            }
+            separator = /\r?\n\r?\n/.exec(buffer)
+          }
+          if (done) throw new ApiError(503, 'INCOMPLETE_STREAM', '回答连接中断，内容可能不完整。')
+        }
+      } finally {
+        await reader.cancel().catch(() => undefined)
+        reader.releaseLock()
+      }
     },
     conversations() { return request<ChatConversationRecord[]>('/chat/conversations') },
     deleteConversation(id: string) { return request<void>(`/chat/conversations/${id}`, { method: 'DELETE' }) },

@@ -1,30 +1,38 @@
-"""运维问答与模拟设备控制入口。"""
+"""运维问答、设备控制及流式响应入口。"""
 
+import asyncio
+import json
+import logging
+from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack
 from hashlib import sha256
+from time import perf_counter
 from typing import Annotated, cast
 
+from anyio import CancelScope
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from openai import APIError, AsyncOpenAI
 from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.types import Receive, Scope, Send
 
 from zhivai.api.deps import require_read, require_write
-from zhivai.core.exceptions import ServiceUnavailable
+from zhivai.core.exceptions import ServiceUnavailable, ZhivError
 from zhivai.core.model_settings import ModelConfigurations
 from zhivai.core.settings import Settings
 from zhivai.embedding.openai_provider import OpenAIEmbeddingProvider
 from zhivai.embedding.service import EmbeddingConfig, EmbeddingService
 from zhivai.llm.openai_tools import OpenAIToolProvider
-from zhivai.services.chat import ChatResult, chat_with_tools
+from zhivai.services.chat import ChatEventSink, ChatResult, chat_with_tools
 from zhivai.services.chat_history import ChatHistory, ChatId, ConversationView, ImportHistory
 from zhivai.services.device_cache import DeviceCache
 from zhivai.services.retrieval.service import RetrievalService
 from zhivai.services.retrieval.store import FlatVectorStore
 from zhivai.services.tools.device_status import device_count_tool, device_search_tool, device_status_tool
 from zhivai.services.tools.knowledge import knowledge_tool
-from zhivai.services.tools.registry import ToolRegistry
+from zhivai.services.tools.registry import ToolExecution, ToolRegistry
 from zhivai.services.tools.telemetry import (
     gateway_configure_tool,
     gateway_state_tool,
@@ -33,6 +41,7 @@ from zhivai.services.tools.telemetry import (
 )
 
 router = APIRouter(prefix="/chat", tags=["chat"])
+logger = logging.getLogger(__name__)
 
 
 class ChatRequest(BaseModel):
@@ -110,7 +119,121 @@ async def chat(payload: ChatRequest, request: Request) -> ChatResult:
     return result
 
 
-async def _answer(message: str, request: Request) -> ChatResult:
+def _sse(event: str, payload: dict[str, object]) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+class ChatStreamingResponse(StreamingResponse):
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with CancelScope(shield=True):
+                await cast(AsyncGenerator[str, None], self.body_iterator).aclose()
+
+
+@router.post("/stream", dependencies=[Depends(require_read)], response_class=StreamingResponse)
+async def stream_chat(payload: ChatRequest, request: Request) -> StreamingResponse:
+    factory = _factory(request)
+    owner = _owner(request)
+    conversation_id, turn_id = payload.conversation_id, payload.turn_id
+    previous = None
+    if conversation_id is not None and turn_id is not None:
+        async with factory() as session:
+            previous = await ChatHistory(session, owner).begin(conversation_id, turn_id, payload.message)
+
+    async def events() -> AsyncGenerator[str, None]:
+        if previous is not None:
+            yield _sse("done", previous.model_dump(mode="json"))
+            return
+
+        queue: asyncio.Queue[tuple[str, dict[str, object]]] = asyncio.Queue()
+        partial = ChatResult(answer="", tool_calls=[], step_limit_reached=False)
+        started = perf_counter()
+        first_delta: float | None = None
+        settled = False
+
+        def emit(event: str, data: dict[str, object]) -> None:
+            nonlocal first_delta
+            if event == "delta":
+                if first_delta is None:
+                    first_delta = perf_counter() - started
+                partial.answer += str(data["text"])
+            elif event == "reset":
+                partial.answer = ""
+            elif event == "tool_result":
+                partial.tool_calls.append(ToolExecution.model_validate(data))
+            queue.put_nowait((event, data))
+
+        async def persist(
+            result: ChatResult | None, error: str | None = None, *, cancelled: bool = False
+        ) -> None:
+            if conversation_id is not None and turn_id is not None:
+                async with factory() as session:
+                    await ChatHistory(session, owner).finish(
+                        conversation_id, turn_id, result, error, cancelled=cancelled
+                    )
+
+        async def produce() -> None:
+            nonlocal settled
+            outcome = "failed"
+            try:
+                result = await _answer(payload.message, request, on_event=emit)
+                await persist(result)
+                settled = True
+                outcome = "completed"
+                emit("done", result.model_dump(mode="json"))
+            except asyncio.CancelledError:
+                outcome = "cancelled"
+                raise
+            except Exception as exc:
+                message = "问答请求失败，请检查模型配置后重试。"
+                code = exc.code if isinstance(exc, ZhivError) else "CHAT_STREAM_FAILED"
+                logger.warning("chat_stream_failed type=%s", type(exc).__name__)
+                try:
+                    await persist(partial, message)
+                    settled = True
+                finally:
+                    emit("error", {"code": code, "message": message})
+            finally:
+                logger.info(
+                    "chat_stream outcome=%s ttft_ms=%s duration_ms=%.0f",
+                    outcome,
+                    round(first_delta * 1000) if first_delta is not None else None,
+                    (perf_counter() - started) * 1000,
+                )
+
+        worker = asyncio.create_task(produce())
+        try:
+            yield _sse("meta", {"conversation_id": conversation_id, "turn_id": turn_id})
+            while True:
+                try:
+                    event, data = await asyncio.wait_for(queue.get(), timeout=1)
+                except TimeoutError:
+                    if worker.done():
+                        await worker
+                        break
+                    yield ": heartbeat\n\n"
+                    continue
+                yield _sse(event, data)
+                if event in {"done", "error"}:
+                    break
+        finally:
+            with CancelScope(shield=True):
+                if not worker.done():
+                    worker.cancel()
+                await asyncio.gather(worker, return_exceptions=True)
+                if not settled:
+                    await persist(partial, "已停止生成。", cancelled=True)
+
+    return ChatStreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+async def _answer(message: str, request: Request, *, on_event: ChatEventSink | None = None) -> ChatResult:
     settings = await ModelConfigurations(request).get()
     if not settings.llm_model or not settings.llm_base_url or not settings.llm_api_key:
         raise ServiceUnavailable()
@@ -174,11 +297,18 @@ async def _answer(message: str, request: Request) -> ChatResult:
             if gateway is not None:
                 specs.extend([gateway_state_tool(gateway), gateway_configure_tool(gateway, authorize_write)])
             tools = ToolRegistry(specs)
+
+            def on_delta(text: str) -> None:
+                if on_event is not None:
+                    on_event("delta", {"text": text})
+
             return await chat_with_tools(
-                OpenAIToolProvider(client, settings.llm_model),
+                OpenAIToolProvider(client, settings.llm_model, on_delta=on_delta),
                 tools,
                 message,
+                stream=on_event is not None,
                 gateway_mode=gateway is not None,
+                on_event=on_event,
             )
     except (APIError, ValueError) as exc:
         raise ServiceUnavailable() from exc

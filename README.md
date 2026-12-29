@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 2 / p2-12 Structured Output**。设备详情支持结构化诊断与工单草稿。
+> 当前进度：**阶段 2 / p2-13 流式输出**。运维问答支持 SSE 增量输出、工具进度和停止生成。
 
 ---
 
@@ -381,7 +381,7 @@ uv run python scripts/bench_retrieval.py --size 20000 200000 --output evals/retr
 
 ## 下一节
 
-**阶段 2 / p2-12 Structured Output**。
+**阶段 2 / p2-14 模型 API 接入**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。
 
@@ -414,6 +414,10 @@ uv run python scripts/import_device_data.py --simulate --metropt data/metropt.zi
 配置对话模型后，在设备详情展开 **诊断与工单草稿**，可选填现场观察。接口 `POST /api/v1/devices/{id}/diagnosis` 使用最近两个监测小时或当前模拟读数，返回版本化的诊断、引用证据和待人工确认的工单草稿。草稿不会创建工单。
 
 模型输出优先使用 JSON Schema，接口明确拒绝该格式时依次降级到 JSON Object 和提示词 JSON。所有路径均执行 Pydantic 校验和设备编号、证据编号核对。校验失败最多修复两次，截断或无法验证时返回人工复核草稿。
+
+## 流式运维问答（P2-13）
+
+`POST /api/v1/chat/stream` 通过 SSE 转发上游模型的实际文本增量，依次提供 `meta`、`delta`、`reset`（工具轮次开始）、`tool_start`、`tool_result`、`done` 或 `error` 事件。响应关闭代理缓冲并发送心跳。网页用 Fetch、TextDecoder 和分帧缓冲读取事件，支持停止生成，服务端关闭上游流并保存已收到的内容和取消状态。已执行的设备指令不随生成取消而撤销。完整 JSON 问答接口保留；同一已完成问答 ID 可重放结果，避免重复工具调用。服务日志记录首个文本增量时间和总耗时。
 
 
 ## 独立工业设备模拟器

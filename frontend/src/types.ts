@@ -61,10 +61,18 @@ export interface ChatResult {
   tool_calls: { call_id: string; tool_name: string; ok: boolean; error: string | null; device_code: string | null; elapsed_ms: number }[]
   step_limit_reached: boolean
 }
+export type ChatStreamEvent =
+  | { event: 'meta'; data: { conversation_id: string | null; turn_id: string | null } }
+  | { event: 'delta'; data: { text: string } }
+  | { event: 'reset'; data: Record<string, never> }
+  | { event: 'tool_start'; data: { tools: string[] } }
+  | { event: 'tool_result'; data: ChatResult['tool_calls'][number] }
+  | { event: 'done'; data: ChatResult }
+  | { event: 'error'; data: { code: string; message: string } }
 export interface ChatTurnRecord {
   id: string
   question: string
-  status: 'pending' | 'completed' | 'failed'
+  status: 'pending' | 'completed' | 'failed' | 'cancelled'
   result: ChatResult | null
   error: string | null
   source: string

@@ -103,7 +103,7 @@ async def test_stream_collects_interleaved_tool_calls() -> None:
                 {"index": 1, "function": {"name": "knowledge", "arguments": '"水泵"}'}},
             ]
         },
-        {},
+        {"content": "正在查询"},
     ]
     chunks = [
         {
@@ -124,7 +124,8 @@ async def test_stream_collects_interleaved_tool_calls() -> None:
         base_url="https://example.test/v1",
         http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
     ) as model:
-        provider = OpenAIToolProvider(model, "test")
+        received = []
+        provider = OpenAIToolProvider(model, "test", on_delta=received.append)
         turn = await provider.turn(
             [Message("user", "查设备")],
             [ToolDefinition("x", "test", {})],
@@ -136,6 +137,7 @@ async def test_stream_collects_interleaved_tool_calls() -> None:
         ("call-a", "get_device_status", {"device_code": "ZH-A-000001"}),
         ("call-b", "search_knowledge", {"query": "水泵"}),
     ]
+    assert received == ["正在查询"] and turn.text == "正在查询"
 
 
 async def test_chat_api_real_device_query_and_tool_feedback(

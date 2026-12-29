@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowUp, ArrowUpRight, Activity, Bot, CheckCircle2, CircleAlert, Cpu, LoaderCircle, MessageSquare, Plus, Wrench, Search, BookOpen, MapPin, Trash2 } from '@lucide/vue'
+import { ArrowUp, ArrowUpRight, Activity, Bot, CheckCircle2, CircleAlert, Cpu, LoaderCircle, MessageSquare, Plus, Wrench, Search, BookOpen, MapPin, Trash2, Square } from '@lucide/vue'
 import { createApi } from './api'
 import { useChatHistory } from './chatHistory'
 import { useSession } from './session'
@@ -54,7 +54,7 @@ function send() {
   void chat.send()
 }
 
-watch(() => [chat.activeId, chat.active?.turns.length, chat.busy], () => { void scrollToEnd() })
+watch(() => [chat.activeId, chat.active?.turns.length, chat.busy, chat.active?.turns.at(-1)?.result?.answer, chat.active?.turns.at(-1)?.result?.tool_calls.length], () => { void scrollToEnd() })
 
 function formatTime(value: number) {
   return new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
@@ -97,9 +97,10 @@ function formatTime(value: number) {
             <div class="chat-avatar"><Bot :size="19"/></div>
             <div class="chat-answer-body">
               <strong>ZhivAI</strong>
-              <div v-if="turn.result" class="chat-answer-text">{{ turn.result.answer || '模型未返回文本。' }}</div>
-              <div v-else-if="turn.status === 'failed'" class="model-feedback model-error" role="alert"><CircleAlert :size="17"/>{{ turn.error || '此前的回答未完成，请重新发送。' }}</div>
-              <div v-else class="chat-pending"><LoaderCircle class="spin" :size="17"/>正在查询并生成回答…</div>
+              <div v-if="turn.result?.answer || turn.status === 'completed'" class="chat-answer-text">{{ turn.result?.answer || '模型未返回文本。' }}</div>
+              <div v-if="turn.status === 'failed'" class="model-feedback model-error" role="alert"><CircleAlert :size="17"/>{{ turn.error || '此前的回答未完成，请重新发送。' }}</div>
+              <div v-else-if="turn.status === 'cancelled'" class="chat-limit">已停止生成</div>
+              <div v-else-if="turn.status === 'pending'" class="chat-pending"><LoaderCircle class="spin" :size="17"/>{{ chat.progress }}</div>
               <div v-if="turn.result?.tool_calls.length" class="chat-tools">
                 <div class="chat-tools-heading"><Wrench :size="15"/>工具执行记录</div>
                 <div v-for="call in turn.result.tool_calls" :key="call.call_id" class="chat-tool-row">
@@ -115,7 +116,7 @@ function formatTime(value: number) {
       </div>
       <form class="chat-composer" @submit.prevent="send"><div class="composer-box">
         <textarea v-model="chat.draft" aria-label="输入运维问题" placeholder="输入设备编号或运维问题..." rows="2" maxlength="2000" :disabled="chat.busy || !chat.active" @keydown.enter.exact.prevent="send"/>
-        <div class="composer-footer"><span>Enter 发送 · Shift + Enter 换行</span><button type="submit" class="button button-primary send-button" aria-label="发送" :disabled="chat.busy || chat.loading || !chat.draft.trim()"><ArrowUp :size="20"/></button></div></div></form>
+        <div class="composer-footer"><span>Enter 发送 · Shift + Enter 换行</span><button v-if="chat.busy" type="button" class="button button-primary send-button" aria-label="停止生成" title="停止生成" :disabled="!chat.canStop" @click="chat.stop"><Square :size="16" fill="currentColor"/></button><button v-else type="submit" class="button button-primary send-button" aria-label="发送" :disabled="chat.loading || !chat.draft.trim()"><ArrowUp :size="20"/></button></div></div></form>
       </div>
     </div>
     <dialog ref="deleteDialog" class="dialog" aria-labelledby="delete-chat-title" @cancel="deleting && $event.preventDefault()">

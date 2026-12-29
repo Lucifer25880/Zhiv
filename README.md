@@ -162,13 +162,13 @@ API 错误包含 `code`、`message`、`request_id` 和 `detail`。传入合法 `
 ```powershell
 .\scripts\dev.ps1 check
 uv run pytest --cov=zhivai --cov-fail-under=80
-uv run python scripts/stage1_smoke.py
+uv run python scripts/stage1_smoke.py --gateway-url http://127.0.0.1:8001
 git config --local core.hooksPath .githooks
 ```
 
 Windows 中文路径下可先运行 `$env:PYTHONUTF8 = '1'`，再用 `uv run pytest -n 2 --cov=zhivai --cov-fail-under=80` 执行并行测试，避免 worker 启动时的路径编码错误。
 
-`stage1_smoke.py` 检查运行中的 Compose 栈，包括依赖就绪、并发写入冲突、缓存失效及软删除。CI 会在独立库验证迁移升级与回滚，并比较十万行数据下游标和偏移查询的 P95。压测脚本只接受空设备表，插入的样本在事务结束时回滚。
+`stage1_smoke.py` 检查运行中的 Compose 栈，包括依赖就绪、设备发现、并发注册冲突、状态同步、传感器数据、SSE、解除接入及写入限流。省略 `--gateway-url` 时可验证未配置网关的早期 CRUD 部署。CI 会在独立库验证迁移升级与回滚，并比较十万行数据下游标和偏移查询的 P95。压测脚本只接受空设备表，插入的样本在事务结束时回滚。
 
 多份日志可通过 `uv run --directory src python -m zhivai.services.log_worker --workers 4 <文件1> <文件2>` 并发统计。队列有容量上限，读取工作交给线程。协程被取消后，已经开始执行的文件读取会自行完成并关闭文件。
 

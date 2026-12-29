@@ -46,7 +46,7 @@ jobs:
           curl --fail --silent http://127.0.0.1:8000/docs | grep 'Swagger UI'
       - name: Benchmark cursor and offset on 100,000 MySQL rows
         run: docker compose exec -T -e PYTHONPATH=/app/src api python - < scripts/benchmark_devices.py
-      - run: uv run python scripts/stage1_smoke.py --expect-rate-limit
+      - run: uv run python scripts/stage1_smoke.py --gateway-url http://127.0.0.1:8001 --expect-rate-limit
       - name: Confirm dependency outage and persistent volume
         run: |
           docker compose stop redis

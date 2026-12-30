@@ -109,6 +109,7 @@ function formatTime(value: number) {
                 </div>
               </div>
               <small v-if="turn.result?.step_limit_reached" class="chat-limit">本次查询已用完工具调用轮次，回答基于已查到的资料。</small>
+              <small v-if="turn.result?.metrics" class="chat-limit">{{ turn.result.metrics.cache_hit ? '缓存命中' : turn.result.metrics.models.join('、') }}<span v-if="turn.result.metrics.route === 'fallback_primary'"> · 已回退主模型</span> · {{ turn.result.metrics.input_tokens + turn.result.metrics.output_tokens }} Token · {{ turn.result.metrics.elapsed_ms }} ms<span v-if="turn.result.metrics.ttft_ms != null"> · 首文本 {{ turn.result.metrics.ttft_ms }} ms</span><span v-if="turn.result.metrics.cost_usd !== null"> · ${{ Number(turn.result.metrics.cost_usd).toFixed(6) }}</span><span v-if="turn.result.metrics.unknown_usage_calls"> · 部分用量未知</span></small>
               <small v-if="turn.source === 'browser_import'" class="chat-limit">已从旧版浏览器历史导入</small>
             </div>
           </div>

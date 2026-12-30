@@ -147,6 +147,15 @@ svg { flex-shrink: 0; }
 .table-footer { border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 23px; color: var(--muted); font-size: 12px; }
 .pagination, .pagination label { display: flex; gap: 8px; align-items: center; }
 .pagination label { margin-right: 5px; white-space: nowrap; }
+.routing-panel { margin-top: 20px; }
+.routing-panel .info-title .button { margin-left: auto; }
+.routing-stats, .routing-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.routing-stats { margin: 18px 0; }
+.routing-stats > div { padding: 12px; border-radius: 9px; background: var(--accent-soft); }
+.routing-stats small, .routing-stats strong { display: block; }
+.routing-stats strong { margin-top: 5px; font-size: 17px; }
+.routing-panel form { margin-top: 14px; }
+.routing-panel input[type="checkbox"] { width: auto; }
 .pagination select { padding: 6px 9px; border: 1px solid #dedee8; border-radius: 7px; background: #fff; color: var(--ink); font-size: 12px; }
 .page-button { width: 32px; height: 32px; border: 1px solid var(--line); }
 .page-current { min-width: 31px; padding: 7px; text-align: center; font-weight: 650; color: var(--accent); background: var(--accent-soft); border-radius: 8px; }

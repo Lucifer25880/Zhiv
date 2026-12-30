@@ -39,6 +39,21 @@ export interface Health {
 
 export type ChatModel = string
 export type ProviderId = 'bailian' | 'openai' | 'deepseek' | 'anthropic'
+export interface TokenPrice { input_usd: number | string; output_usd: number | string; cached_input_usd: number | string | null }
+export interface RoutingSettings {
+  enabled: boolean
+  fast_provider: ProviderId
+  fast_model: string
+  fast_supports_tools: boolean
+  fast_context_window: number | null
+  primary_price: TokenPrice | null
+  fast_price: TokenPrice | null
+  request_token_limit: number
+  daily_token_limit: number
+  fast_key_configured?: boolean
+  fast_api_key?: string
+}
+export interface UsageSummary { day: string; calls: number; input_tokens: number; output_tokens: number; cached_tokens: number; budget_tokens: number; cost_usd: string | null; unknown_cost_calls: number; p95_ms: number | null; p95_ttft_ms: number | null }
 export type EmbeddingModel = 'text-embedding-v4' | 'text-embedding-v3' | 'qwen3.7-text-embedding'
 export interface ModelSettings {
   chat_model: ChatModel | null
@@ -67,6 +82,7 @@ export interface ChatResult {
   answer: string
   tool_calls: { call_id: string; tool_name: string; ok: boolean; error: string | null; device_code: string | null; elapsed_ms: number }[]
   step_limit_reached: boolean
+  metrics?: { route: string; models: string[]; calls: number; input_tokens: number; output_tokens: number; cached_tokens: number; unknown_usage_calls: number; budget_tokens: number; cost_usd: string | null; ttft_ms: number | null; elapsed_ms: number; cache_hit: boolean } | null
 }
 export type ChatStreamEvent =
   | { event: 'meta'; data: { conversation_id: string | null; turn_id: string | null } }

@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     llm_stream_usage: bool = True
     llm_input_price_usd: Decimal | None = Field(None, ge=0, allow_inf_nan=False)
     llm_output_price_usd: Decimal | None = Field(None, ge=0, allow_inf_nan=False)
+    llm_global_daily_tokens: int = Field(0, ge=0, le=2_000_000_000)
 
     embedding_api_key: SecretStr | None = None
     embedding_base_url: str | None = None

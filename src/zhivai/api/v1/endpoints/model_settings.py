@@ -3,7 +3,7 @@
 import httpx
 from fastapi import APIRouter, Depends, Request, Response
 from openai import APIError, APIStatusError, AsyncOpenAI
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr, field_validator
 
 from zhivai.api.deps import require_read, require_write
 from zhivai.core.exceptions import ZhivError
@@ -18,9 +18,44 @@ from zhivai.llm.contracts import Message
 from zhivai.llm.gateway import model_provider
 from zhivai.llm.provider_errors import ProviderError, classify_error
 from zhivai.llm.providers import PROVIDERS
+from zhivai.llm.routing import RoutingConfig
 from zhivai.llm.tool_contracts import ToolDefinition
+from zhivai.llm.usage import daily_summary
 
 router = APIRouter(prefix="/model-settings", tags=["model settings"])
+
+
+class RoutingInput(RoutingConfig):
+    fast_api_key: SecretStr | None = None
+
+    @field_validator("fast_api_key")
+    @classmethod
+    def check_key(cls, value: SecretStr | None) -> SecretStr | None:
+        return ModelCredential.validate_key(value)
+
+
+@router.get("/routing", dependencies=[Depends(require_read)])
+async def get_routing(request: Request) -> dict[str, object]:
+    config, key = await ModelConfigurations(request).routing()
+    return {**config.model_dump(mode="json"), "fast_key_configured": key is not None}
+
+
+@router.put("/routing", dependencies=[Depends(require_write)])
+async def save_routing(payload: RoutingInput, request: Request) -> dict[str, object]:
+    configurations = ModelConfigurations(request)
+    try:
+        await configurations.save_routing(
+            RoutingConfig.model_validate(payload.model_dump(exclude={"fast_api_key"})), payload.fast_api_key
+        )
+    except ValueError as exc:
+        raise ModelKeyRequired(str(exc)) from exc
+    return await get_routing(request)
+
+
+@router.get("/usage", dependencies=[Depends(require_read)])
+async def get_usage(request: Request) -> dict[str, object]:
+    configurations = ModelConfigurations(request)
+    return await daily_summary(configurations.factory, configurations.profile_id() or "unconfigured")
 
 
 class CheckResult(BaseModel):

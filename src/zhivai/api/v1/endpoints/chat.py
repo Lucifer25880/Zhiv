@@ -24,8 +24,12 @@ from zhivai.core.model_settings import ModelConfigurations
 from zhivai.core.settings import Settings
 from zhivai.embedding.openai_provider import OpenAIEmbeddingProvider
 from zhivai.embedding.service import EmbeddingConfig, EmbeddingService
+from zhivai.llm.contracts import Message
 from zhivai.llm.gateway import model_provider
+from zhivai.llm.prompts import system_prompt
 from zhivai.llm.provider_errors import ProviderError
+from zhivai.llm.routing import RoutedProvider, cache_static, cached_static, select_route
+from zhivai.llm.usage import UsageMeter, estimate_tokens
 from zhivai.services.chat import ChatEventSink, ChatResult, chat_with_tools
 from zhivai.services.chat_history import ChatHistory, ChatId, ConversationView, ImportHistory
 from zhivai.services.device_cache import DeviceCache
@@ -237,15 +241,53 @@ async def stream_chat(payload: ChatRequest, request: Request) -> StreamingRespon
 
 
 async def _answer(message: str, request: Request, *, on_event: ChatEventSink | None = None) -> ChatResult:
-    settings = await ModelConfigurations(request).get()
+    started = perf_counter()
+    configurations = ModelConfigurations(request)
+    settings = await configurations.get()
     if not settings.llm_model or not settings.llm_base_url or not settings.llm_api_key:
         raise ServiceUnavailable()
     factory = cast(async_sessionmaker[AsyncSession], request.app.state.session_factory)
     cache = cast(DeviceCache, request.app.state.device_cache)
+    routing, fast_key = await configurations.routing()
+    profile = configurations.profile_id() or sha256(_owner(request).encode()).hexdigest()
+    request_id = request.state.request_id
+    meter = UsageMeter(
+        factory,
+        profile,
+        request_id,
+        routing,
+        settings.llm_global_daily_tokens,
+        (settings.llm_provider, settings.llm_model),
+    )
+    route = select_route(message, routing)
+    cache_key = (
+        profile,
+        settings.llm_provider,
+        settings.llm_model,
+        routing.fast_provider,
+        routing.fast_model,
+        "tool_chat-v9",
+        message.strip(),
+    )
+    if route == "fast_static" and (answer := cached_static(cache_key)) is not None:
+        if on_event:
+            on_event("delta", {"text": answer})
+        return ChatResult(
+            answer=answer,
+            tool_calls=[],
+            step_limit_reached=False,
+            metrics=meter.summary(
+                route="exact_cache", elapsed_ms=round((perf_counter() - started) * 1000), cache_hit=True
+            ),
+        )
+    first_delta_ms = None
     try:
         async with AsyncExitStack() as stack:
 
             def on_delta(text: str) -> None:
+                nonlocal first_delta_ms
+                if first_delta_ms is None:
+                    first_delta_ms = round((perf_counter() - started) * 1000)
                 if on_event is not None:
                     on_event("delta", {"text": text})
 
@@ -257,6 +299,7 @@ async def _answer(message: str, request: Request, *, on_event: ChatEventSink | N
                     on_delta=on_delta,
                     openai_client=AsyncOpenAI,
                     request_id=getattr(request.state, "request_id", None),
+                    meter=meter,
                 )
             )
             retrieval = None
@@ -308,15 +351,57 @@ async def _answer(message: str, request: Request, *, on_event: ChatEventSink | N
                 specs.extend([gateway_state_tool(gateway), gateway_configure_tool(gateway, authorize_write)])
             tools = ToolRegistry(specs)
 
+            fast = None
+            if route != "primary":
+                available_key = fast_key or (
+                    settings.llm_api_key if settings.llm_provider == routing.fast_provider else None
+                )
+                window_ok = (
+                    routing.fast_context_window is None
+                    or estimate_tokens(
+                        routing.fast_model,
+                        [
+                            Message("system", system_prompt("tool_chat", 9 if gateway else 7)),
+                            Message("user", message),
+                        ],
+                        tools.definitions,
+                        512,
+                    )
+                    <= routing.fast_context_window
+                )
+                if available_key is not None and window_ok:
+                    fast = await stack.enter_async_context(
+                        model_provider(
+                            routing.fast_provider,
+                            routing.fast_model,
+                            available_key.get_secret_value(),
+                            on_delta=on_delta,
+                            openai_client=AsyncOpenAI,
+                            request_id=request_id,
+                            meter=meter,
+                            route_reason=route,
+                        )
+                    )
+                else:
+                    route = "primary"
+            routed = RoutedProvider(provider, fast, route, on_delta=on_delta)
+
             async with asyncio.timeout(120):
-                return await chat_with_tools(
-                    provider,
+                result = await chat_with_tools(
+                    routed,
                     tools,
                     message,
                     stream=on_event is not None,
                     gateway_mode=gateway is not None,
                     on_event=on_event,
                 )
+                if route == "fast_static" and not result.tool_calls and result.answer:
+                    cache_static(cache_key, result.answer)
+                result.metrics = meter.summary(
+                    route=routed.route, elapsed_ms=round((perf_counter() - started) * 1000)
+                )
+                result.metrics["ttft_ms"] = first_delta_ms
+                return result
     except TimeoutError as exc:
         raise ProviderError("timeout", retryable=True) from exc
     except (APIError, ValueError) as exc:

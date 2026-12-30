@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from zhivai.core.settings import Settings
 from zhivai.db.models import ModelConfiguration
 from zhivai.llm.providers import PROVIDERS, ProviderId
+from zhivai.llm.routing import RoutingConfig
 
 BAILIAN_URL = PROVIDERS["bailian"].base_url
 ChatModel = Annotated[
@@ -135,6 +136,36 @@ class ModelConfigurations:
         token = value if scheme.lower() == "bearer" else self.request.cookies.get("zhivai_token", "")
         return sha256(f"{profile}:{token}".encode()).hexdigest()
 
+    def profile_id(self) -> str | None:
+        profile = self.request.cookies.get(CONFIG_COOKIE)
+        return self._id(profile) if profile else None
+
+    async def routing(self) -> tuple[RoutingConfig, SecretStr | None]:
+        profile = self.profile_id()
+        if profile is not None:
+            async with self.factory() as session:
+                row = await session.get(ModelConfiguration, profile)
+                if row is not None and row.routing is not None:
+                    return RoutingConfig.model_validate(row.routing), SecretStr(
+                        row.fast_api_key
+                    ) if row.fast_api_key else None
+        return RoutingConfig(), None
+
+    async def save_routing(self, config: RoutingConfig, key: SecretStr | None) -> None:
+        profile = self.profile_id()
+        async with self.factory() as session:
+            row = await session.get(ModelConfiguration, profile) if profile else None
+            if row is None:
+                raise ValueError("请先保存主模型配置")
+            previous = RoutingConfig.model_validate(row.routing) if row.routing else RoutingConfig()
+            retained = row.fast_api_key if previous.fast_provider == config.fast_provider else None
+            selected_key = key.get_secret_value() if key else retained
+            if config.enabled and config.fast_provider != row.provider and not selected_key:
+                raise ValueError("快速模型使用其他服务商时需配置其 API Key")
+            row.routing = config.model_dump(mode="json")
+            row.fast_api_key = selected_key if config.enabled else None
+            await session.commit()
+
     async def get(self) -> Settings:
         base: Settings = self.request.app.state.settings
         base = base.model_copy(update={"llm_api_key": None, "embedding_api_key": None})
@@ -164,6 +195,10 @@ class ModelConfigurations:
             if row is None:
                 row = ModelConfiguration(id=self._id(profile))
                 session.add(row)
+            elif row.provider != settings.llm_provider or row.chat_model != settings.llm_model:
+                # A different primary model invalidates the saved price and routing comparison.
+                row.routing = None
+                row.fast_api_key = None
             row.api_key = settings.llm_api_key.get_secret_value()
             row.chat_model = settings.llm_model
             row.provider = settings.llm_provider

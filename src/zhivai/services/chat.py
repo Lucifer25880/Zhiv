@@ -15,6 +15,7 @@ class ChatResult(BaseModel):
     answer: str
     tool_calls: list[ToolExecution]
     step_limit_reached: bool
+    metrics: dict[str, object] | None = None
 
 
 ChatEventSink = Callable[[str, dict[str, object]], None]

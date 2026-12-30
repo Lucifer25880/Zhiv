@@ -1,8 +1,20 @@
 """设备、工单和标签的持久化模型。"""
 
 from datetime import UTC, datetime
+from decimal import Decimal
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, MetaData, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    ForeignKey,
+    Index,
+    MetaData,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 NAMING_CONVENTION = {
@@ -117,6 +129,36 @@ class ModelConfiguration(Base):
     embedding_model: Mapped[str] = mapped_column(
         String(160), default="text-embedding-v4", server_default="text-embedding-v4"
     )
+    routing: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    fast_api_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+
+
+class LLMCall(Base):
+    __tablename__ = "llm_call"
+    __table_args__ = (Index("ix_llm_call_profile_created_at", "profile_id", "created_at"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[str] = mapped_column(String(64))
+    request_id: Mapped[str] = mapped_column(String(64))
+    provider: Mapped[str] = mapped_column(String(24))
+    model: Mapped[str] = mapped_column(String(160))
+    route_reason: Mapped[str] = mapped_column(String(48))
+    attempt: Mapped[int] = mapped_column()
+    outcome: Mapped[str] = mapped_column(String(32))
+    prompt_tokens: Mapped[int | None] = mapped_column()
+    completion_tokens: Mapped[int | None] = mapped_column()
+    cached_tokens: Mapped[int | None] = mapped_column()
+    budget_tokens: Mapped[int] = mapped_column()
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(18, 10))
+    elapsed_ms: Mapped[int] = mapped_column()
+    ttft_ms: Mapped[int | None] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_time)
+
+
+class LLMBudget(Base):
+    __tablename__ = "llm_budget"
+    scope: Mapped[str] = mapped_column(String(64), primary_key=True)
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    tokens: Mapped[int] = mapped_column(default=0)
 
 
 class DeviceTelemetry(Base):

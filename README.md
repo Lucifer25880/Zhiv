@@ -3,7 +3,7 @@
 企业级智能运维 Agent 平台（Enterprise Intelligent Maintenance Agent Platform）。
 
 > 这是**真正要建的系统**，学习计划在隔壁 [`../ai-agent-academy`](../ai-agent-academy)。
-> 当前进度：**阶段 2 / p2-14 模型 API 接入**。运维问答支持四家模型服务商、流式工具调用及统一重试策略。
+> 当前进度：**阶段 2 / p2-15 成本、延迟与模型路由**。运维问答支持可配置快速模型、Token 预算、用量和延迟记录。
 
 ---
 
@@ -381,7 +381,7 @@ uv run python scripts/bench_retrieval.py --size 20000 200000 --output evals/retr
 
 ## 下一节
 
-**阶段 2 / p2-15 成本、延迟与模型路由**。
+**阶段 2 / p2-16 模型安全初探**。
 之后的路线见 [`../ai-agent-academy/CURRICULUM.md`](../ai-agent-academy/CURRICULUM.md)，
 阶段 1 共 22 节，终点是 p1-22「ZhivAI 后端骨架」：设备 CRUD + MySQL + Redis + Docker Compose。
 
@@ -425,6 +425,12 @@ uv run python scripts/import_device_data.py --simulate --metropt data/metropt.zi
 模型配置页面支持阿里云百炼、OpenAI、DeepSeek 和 Anthropic。服务地址由后端注册表固定，用户输入各服务商自己的密钥并选定模型，Agent 通过 `llm/gateway.py` 构建适配器。百炼、OpenAI、DeepSeek 使用 Chat Completions 协议，Anthropic 使用原生 Messages 协议。数据库迁移保留原有百炼配置；切换其他对话服务商时可以沿用独立的百炼向量服务密钥。连接测试验证工具调用和向量维度。
 
 网关按鉴权、请求错误、限流、额度、超时、网络、过载和服务错误分类，最多尝试三次，使用指数退避、抖动及 `Retry-After`；已向前端发送文本后发生中断时不自动重试。连接超时 10 秒、读取间隔 30 秒、Agent 总预算 120 秒。日志记录请求 ID、厂商、模型、重试次数、耗时及上游实际返回的 Token 用量。自动跨厂商路由在 P2-15 实现。
+
+## 成本、延迟与路由（P2-15）
+
+模型配置页的「模型路由与用量」支持配置快速模型（可使用另一服务商的独立 API Key）、工具能力、上下文窗口、每百万 Token 美元单价、单次问答及每日 Token 预算。默认仍使用主模型，启用后仅路由静态问候和明确的简单设备数量查询；设备控制和复杂问题使用主模型。快速模型的首轮工具调用必须符合当前任务，否则升级到主模型一次。静态问候可使用按配置身份隔离的十分钟精确缓存；实时设备数据不使用答案缓存。
+
+`llm_call` 保存运维问答每次模型调用尝试的提供商、模型、请求 ID、路由原因、用量、缓存 Token、估算成本、延迟、首文本时间和结果；`llm_budget` 保存每日按配置身份和全局统计的 Token 预留及结算计数。调用前按估算输入及预留输出检查预算，收到实际用量后结算，缺失用量的尝试保留保守预留。`LLM_GLOBAL_DAILY_TOKENS` 控制全局每日 Token 预算，0 表示不限。单价由用户按账户账单录入，缺失单价或用量时费用显示未知。连接测试、独立诊断和向量编码费用尚未纳入问答计量。日志和问答历史保留本次实际模型及统计信息，模型配置提供 UTC 当日成本与 P95 延迟统计。
 
 ## 独立工业设备模拟器
 

@@ -156,6 +156,9 @@ svg { flex-shrink: 0; }
 .routing-stats strong { margin-top: 5px; font-size: 17px; }
 .routing-panel form { margin-top: 14px; }
 .routing-panel input[type="checkbox"] { width: auto; }
+.approval-card { border: 1px solid #e1d8ba; background: #fffbef; padding: 12px; border-radius: 9px; margin-top: 10px; }
+.approval-card p { margin: 6px 0; }
+.approval-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .pagination select { padding: 6px 9px; border: 1px solid #dedee8; border-radius: 7px; background: #fff; color: var(--ink); font-size: 12px; }
 .page-button { width: 32px; height: 32px; border: 1px solid var(--line); }
 .page-current { min-width: 31px; padding: 7px; text-align: center; font-weight: 650; color: var(--accent); background: var(--accent-soft); border-radius: 8px; }

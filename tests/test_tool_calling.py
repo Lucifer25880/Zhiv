@@ -179,7 +179,6 @@ async def test_chat_api_real_device_query_and_tool_feedback(
                 "get_device_telemetry",
                 "find_devices",
                 "count_devices_by_status",
-                "control_device",
             }
             message = {
                 "role": "assistant",

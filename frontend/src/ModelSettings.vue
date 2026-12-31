@@ -4,6 +4,7 @@ import { ArrowUpRight, CheckCircle2, ChevronDown, CircleAlert, Cpu, KeyRound, Lo
 import { ApiError, createApi } from './api'
 import { useSession } from './session'
 import RoutingPanel from './RoutingPanel.vue'
+import SecurityPanel from './SecurityPanel.vue'
 import type { ChatModel, EmbeddingModel, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput, ProviderId } from './types'
 
 const session = useSession()
@@ -237,6 +238,7 @@ onBeforeUnmount(() => { loadController?.abort(); catalogController?.abort(); key
       </aside>
     </div>
     <RoutingPanel v-if="!loading" :settings="settings"/>
+    <SecurityPanel v-if="!loading"/>
     <dialog ref="modelDialog" class="dialog model-picker-dialog" aria-labelledby="model-picker-title">
       <div class="dialog-body">
         <header class="dialog-header"><h2 id="model-picker-title">选择对话模型</h2><button type="button" class="icon-button" aria-label="关闭模型选择" @click="modelDialog?.close()"><X :size="20"/></button></header>

@@ -1,4 +1,4 @@
-import type { ChatConversationRecord, ChatResult, ChatStreamEvent, Device, DeviceDiagnosis, DeviceInput, DevicePage, DeviceQuery, DeviceTelemetry, Health, ImportedConversation, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput, RoutingSettings, UsageSummary } from './types'
+import type { ChatConversationRecord, ChatResult, ChatStreamEvent, Device, DeviceDiagnosis, DeviceInput, DevicePage, DeviceQuery, DeviceTelemetry, Health, ImportedConversation, ModelConnectionTest, ModelCredential, ModelSettings, ModelSettingsInput, RoutingSettings, UsageSummary, ToolApproval, SecurityEvent } from './types'
 
 interface ErrorBody {
   code?: string
@@ -104,6 +104,8 @@ export function createApi(token: () => string) {
       }
     },
     conversations() { return request<ChatConversationRecord[]>('/chat/conversations') },
+    decideApproval(id: string, decision: 'approve' | 'reject') { return request<ToolApproval>(`/chat/approvals/${id}`, { method: 'PUT', body: JSON.stringify({ decision }) }) },
+    securityEvents() { return request<SecurityEvent[]>('/chat/security-events') },
     deleteConversation(id: string) { return request<void>(`/chat/conversations/${id}`, { method: 'DELETE' }) },
     createConversation(id: string) { return request<void>(`/chat/conversations/${id}`, { method: 'PUT' }) },
     importConversations(conversations: ImportedConversation[]) {

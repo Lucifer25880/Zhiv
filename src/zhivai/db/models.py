@@ -161,6 +161,32 @@ class LLMBudget(Base):
     tokens: Mapped[int] = mapped_column(default=0)
 
 
+class ToolApproval(Base):
+    __tablename__ = "tool_approval"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    actor: Mapped[str] = mapped_column(String(64), index=True)
+    conversation_id: Mapped[str | None] = mapped_column(String(36))
+    turn_id: Mapped[str | None] = mapped_column(String(36))
+    tool_name: Mapped[str] = mapped_column(String(64))
+    arguments: Mapped[dict[str, object]] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(24), default="pending")
+    result: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_time)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class SecurityEvent(Base):
+    __tablename__ = "security_event"
+    __table_args__ = (Index("ix_security_event_actor_created_at", "actor", "created_at"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor: Mapped[str] = mapped_column(String(64))
+    request_id: Mapped[str] = mapped_column(String(64))
+    event: Mapped[str] = mapped_column(String(40))
+    tool_name: Mapped[str | None] = mapped_column(String(64))
+    details: Mapped[dict[str, object]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_time)
+
+
 class DeviceTelemetry(Base):
     __tablename__ = "device_telemetry"
 

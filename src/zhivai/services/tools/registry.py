@@ -11,6 +11,8 @@ from pydantic import BaseModel, ValidationError
 
 from zhivai.core.exceptions import ZhivError
 from zhivai.llm.tool_contracts import ToolCall, ToolDefinition, ToolResultMessage
+from zhivai.security.approvals import ApprovalView
+from zhivai.security.tool_guard import ToolGuard
 
 logger = logging.getLogger(__name__)
 
@@ -55,18 +57,26 @@ class ToolExecution(BaseModel):
     error: str | None = None
     device_code: str | None = None
     elapsed_ms: float
+    approval: ApprovalView | None = None
 
 
 class ToolRegistry:
-    def __init__(self, specs: Sequence[ToolSpec], *, timeout: float = 10) -> None:
+    def __init__(
+        self, specs: Sequence[ToolSpec], *, timeout: float = 10, guard: ToolGuard | None = None
+    ) -> None:
         self._specs = {spec.name: spec for spec in specs}
         if len(self._specs) != len(specs) or timeout <= 0:
             raise ValueError("工具名重复或超时配置无效")
         self.timeout = timeout
+        self.guard = guard
 
     @property
     def definitions(self) -> tuple[ToolDefinition, ...]:
-        return tuple(spec.definition() for spec in self._specs.values())
+        return tuple(
+            spec.definition()
+            for spec in self._specs.values()
+            if self.guard is None or self.guard.advertised(spec.name)
+        )
 
     async def run(self, call: ToolCall, *, allowed: bool = True) -> tuple[ToolResultMessage, ToolExecution]:
         start = perf_counter()
@@ -74,6 +84,8 @@ class ToolRegistry:
         device_code: str | None = None
         payload: dict[str, object]
         error: str | None = None
+        approval = None
+        validated: dict[str, object] = {}
         if not allowed:
             error = "tool_limit"
         elif spec is None:
@@ -84,13 +96,24 @@ class ToolRegistry:
             except ValidationError:
                 error = "invalid_arguments"
             else:
+                validated = args.model_dump(mode="json")
                 code = getattr(args, "device_code", None)
                 device_code = code if isinstance(code, str) else None
                 try:
-                    async with asyncio.timeout(self.timeout):
-                        data = await spec.invoke(args)
-                    payload = {"ok": True, "data": data}
-                    content = json.dumps(payload, ensure_ascii=False)
+                    if self.guard is not None:
+                        approval = await self.guard.before(spec.name, validated)
+                    if approval is not None:
+                        error = "approval_required"
+                    else:
+                        async with asyncio.timeout(self.timeout):
+                            data = await spec.invoke(args)
+                        payload = {
+                            "ok": True,
+                            "data": await self.guard.sanitize(spec.name, data) if self.guard else data,
+                        }
+                        if self.guard:
+                            payload["trust"] = "untrusted_data"
+                        content = json.dumps(payload, ensure_ascii=False)
                 except TimeoutError:
                     error = "tool_timeout"
                 except ZhivError as exc:
@@ -104,6 +127,8 @@ class ToolRegistry:
                 "unknown_tool": "请选择已声明的工具名",
                 "DEVICE_NOT_FOUND": "设备不存在，请核对完整设备编号",
                 "DEPENDENCY_UNAVAILABLE": "数据服务当前不可用",
+                "approval_required": "操作尚未执行，等待用户在页面确认具体设备及参数。",
+                "WRITE_INTENT_REQUIRED": "当前问题未明确授权该操作。",
             }
             content = json.dumps(
                 {"ok": False, "error": error, "message": messages.get(error, "工具未完成调用")},
@@ -117,7 +142,10 @@ class ToolRegistry:
             error=error,
             device_code=device_code,
             elapsed_ms=elapsed,
+            approval=approval,
         )
+        if self.guard:
+            await self.guard.record(spec.name if spec else "unknown_tool", validated, error or "completed")
         logger.info(
             "tool_name=%s device_id=%s ok=%s elapsed_ms=%.2f",
             summary.tool_name,

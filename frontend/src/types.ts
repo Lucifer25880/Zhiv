@@ -80,10 +80,12 @@ export interface ModelSettingsInput extends ModelCredential {
 }
 export interface ChatResult {
   answer: string
-  tool_calls: { call_id: string; tool_name: string; ok: boolean; error: string | null; device_code: string | null; elapsed_ms: number }[]
+  tool_calls: { call_id: string; tool_name: string; ok: boolean; error: string | null; device_code: string | null; elapsed_ms: number; approval?: ToolApproval | null }[]
   step_limit_reached: boolean
   metrics?: { route: string; models: string[]; calls: number; input_tokens: number; output_tokens: number; cached_tokens: number; unknown_usage_calls: number; budget_tokens: number; cost_usd: string | null; ttft_ms: number | null; elapsed_ms: number; cache_hit: boolean } | null
 }
+export interface ToolApproval { id: string; tool_name: string; arguments: Record<string, unknown>; status: string; expires_at: string; result: Record<string, unknown> | null }
+export interface SecurityEvent { event: string; request_id: string; tool_name: string | null; details: Record<string, unknown>; created_at: string }
 export type ChatStreamEvent =
   | { event: 'meta'; data: { conversation_id: string | null; turn_id: string | null } }
   | { event: 'delta'; data: { text: string } }

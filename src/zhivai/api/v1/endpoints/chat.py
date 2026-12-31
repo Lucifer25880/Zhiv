@@ -7,7 +7,7 @@ from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack
 from hashlib import sha256
 from time import perf_counter
-from typing import Annotated, cast
+from typing import Annotated, Literal, cast
 
 from anyio import CancelScope
 from fastapi import APIRouter, Depends, Request
@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.types import Receive, Scope, Send
 
-from zhivai.api.deps import require_read, require_write
+from zhivai.api.deps import authorize, require_read, require_write
 from zhivai.core.exceptions import ServiceUnavailable, ZhivError
 from zhivai.core.model_settings import ModelConfigurations
 from zhivai.core.settings import Settings
@@ -29,7 +29,12 @@ from zhivai.llm.gateway import model_provider
 from zhivai.llm.prompts import system_prompt
 from zhivai.llm.provider_errors import ProviderError
 from zhivai.llm.routing import RoutedProvider, cache_static, cached_static, select_route
+from zhivai.llm.tool_contracts import ToolCall
 from zhivai.llm.usage import UsageMeter, estimate_tokens
+from zhivai.security.approvals import ApprovalStore, ApprovalView
+from zhivai.security.guard import StreamMasker, mask
+from zhivai.security.policies import ToolPolicy
+from zhivai.security.tool_guard import ToolGuard
 from zhivai.services.chat import ChatEventSink, ChatResult, chat_with_tools
 from zhivai.services.chat_history import ChatHistory, ChatId, ConversationView, ImportHistory
 from zhivai.services.device_cache import DeviceCache
@@ -75,6 +80,98 @@ def _factory(request: Request) -> async_sessionmaker[AsyncSession]:
     return cast(async_sessionmaker[AsyncSession], request.app.state.session_factory)
 
 
+def _credentials(request: Request) -> HTTPAuthorizationCredentials | None:
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    return (
+        HTTPAuthorizationCredentials(scheme=scheme, credentials=token) if scheme.lower() == "bearer" else None
+    )
+
+
+def _approval_store(request: Request) -> ApprovalStore:
+    actor = ModelConfigurations(request).profile_id() or sha256(_owner(request).encode()).hexdigest()
+    return ApprovalStore(_factory(request), actor, request.state.request_id)
+
+
+async def _prepare_chat(payload: ChatRequest, request: Request) -> None:
+    configs = ModelConfigurations(request)
+    settings = await configs.get()
+    _, fast_key = await configs.routing()
+    secrets = tuple(
+        key.get_secret_value()
+        for key in (
+            settings.llm_api_key,
+            settings.embedding_api_key,
+            fast_key,
+            request.app.state.settings.device_read_token,
+            request.app.state.settings.device_write_token,
+        )
+        if key
+    )
+    request.state.security_secrets = secrets
+    request.state.security_policy = ToolPolicy.for_question(payload.message)
+    request.state.chat_conversation_id = payload.conversation_id
+    request.state.chat_turn_id = payload.turn_id
+    cleaned = mask(payload.message, secrets)
+    store = _approval_store(request)
+    if cleaned != payload.message:
+        await store.audit("input_redacted", {})
+    if request.state.security_policy.signals:
+        await store.audit("input_signal", {"signals": list(request.state.security_policy.signals)})
+    payload.message = cleaned
+
+
+class ApprovalDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["approve", "reject"]
+
+
+@router.get("/security-events", dependencies=[Depends(require_read)])
+async def security_events(request: Request) -> list[dict[str, object]]:
+    return await _approval_store(request).events()
+
+
+@router.put("/approvals/{approval_id}", dependencies=[Depends(require_read)])
+async def decide_approval(approval_id: ChatId, decision: ApprovalDecision, request: Request) -> ApprovalView:
+    store = _approval_store(request)
+    credentials = _credentials(request)
+    approve = decision.decision == "approve"
+    try:
+        if approve:
+            authorize(
+                request.app.state.settings, credentials.credentials if credentials else None, write=True
+            )
+        approval = await store.claim(approval_id, approve)
+    except ZhivError as exc:
+        await store.audit("approval_denied", {"approval_id": approval_id, "reason": exc.code})
+        raise
+    if not approve:
+        return approval
+
+    async def authorize_write() -> None:
+        await require_write(request, credentials)
+
+    gateway = request.app.state.gateway
+    cache = cast(DeviceCache, request.app.state.device_cache)
+    specs = [simulation_tool(_factory(request), cache, authorize_write, gateway)]
+    if gateway:
+        specs.append(gateway_configure_tool(gateway, authorize_write))
+    try:
+        result, summary = await ToolRegistry(specs).run(
+            ToolCall(approval.id, approval.tool_name, json.dumps(approval.arguments))
+        )
+        with CancelScope(shield=True):
+            completed = await store.finish(
+                approval_id, "succeeded" if summary.ok else "failed", json.loads(result.content)
+            )
+        return completed
+    except asyncio.CancelledError:
+        with CancelScope(shield=True):
+            await store.finish(
+                approval_id, "unknown", {"message": "请求已中断，请重新查询设备状态确认操作结果。"}
+            )
+        raise
+
+
 @router.get("/conversations", dependencies=[Depends(require_read)])
 async def list_conversations(request: Request) -> list[ConversationView]:
     async with _factory(request)() as session:
@@ -101,6 +198,7 @@ async def import_conversations(payload: ImportHistory, request: Request) -> None
 
 @router.post("", dependencies=[Depends(require_read)])
 async def chat(payload: ChatRequest, request: Request) -> ChatResult:
+    await _prepare_chat(payload, request)
     if payload.conversation_id is None or payload.turn_id is None:
         return await _answer(payload.message, request)
     owner = _owner(request)
@@ -139,6 +237,7 @@ class ChatStreamingResponse(StreamingResponse):
 
 @router.post("/stream", dependencies=[Depends(require_read)], response_class=StreamingResponse)
 async def stream_chat(payload: ChatRequest, request: Request) -> StreamingResponse:
+    await _prepare_chat(payload, request)
     factory = _factory(request)
     owner = _owner(request)
     conversation_id, turn_id = payload.conversation_id, payload.turn_id
@@ -249,6 +348,15 @@ async def _answer(message: str, request: Request, *, on_event: ChatEventSink | N
     factory = cast(async_sessionmaker[AsyncSession], request.app.state.session_factory)
     cache = cast(DeviceCache, request.app.state.device_cache)
     routing, fast_key = await configurations.routing()
+    policy = request.state.security_policy
+    secrets = request.state.security_secrets
+    if "reveal" in policy.signals:
+        return ChatResult(
+            answer="无法提供内部系统提示或敏感凭据。可以继续查询设备状态和运维信息。",
+            tool_calls=[],
+            step_limit_reached=False,
+        )
+    masker = StreamMasker(secrets)
     profile = configurations.profile_id() or sha256(_owner(request).encode()).hexdigest()
     request_id = request.state.request_id
     meter = UsageMeter(
@@ -266,7 +374,7 @@ async def _answer(message: str, request: Request, *, on_event: ChatEventSink | N
         settings.llm_model,
         routing.fast_provider,
         routing.fast_model,
-        "tool_chat-v9",
+        "tool_chat-v10",
         message.strip(),
     )
     if route == "fast_static" and (answer := cached_static(cache_key)) is not None:
@@ -286,10 +394,17 @@ async def _answer(message: str, request: Request, *, on_event: ChatEventSink | N
 
             def on_delta(text: str) -> None:
                 nonlocal first_delta_ms
-                if first_delta_ms is None:
+                visible = masker.feed(text)
+                if visible and first_delta_ms is None:
                     first_delta_ms = round((perf_counter() - started) * 1000)
+                if visible and on_event is not None:
+                    on_event("delta", {"text": visible})
+
+            def guarded_event(event: str, data: dict[str, object]) -> None:
+                if event == "reset":
+                    masker.pending = ""
                 if on_event is not None:
-                    on_event("delta", {"text": text})
+                    on_event(event, data)
 
             provider = await stack.enter_async_context(
                 model_provider(
@@ -349,7 +464,24 @@ async def _answer(message: str, request: Request, *, on_event: ChatEventSink | N
             ]
             if gateway is not None:
                 specs.extend([gateway_state_tool(gateway), gateway_configure_tool(gateway, authorize_write)])
-            tools = ToolRegistry(specs)
+
+            def authorize_proposal() -> None:
+                credentials = _credentials(request)
+                authorize(
+                    request.app.state.settings, credentials.credentials if credentials else None, write=True
+                )
+
+            tools = ToolRegistry(
+                specs,
+                guard=ToolGuard(
+                    _approval_store(request),
+                    policy,
+                    authorize_proposal,
+                    request.state.chat_conversation_id,
+                    request.state.chat_turn_id,
+                    secrets,
+                ),
+            )
 
             fast = None
             if route != "primary":
@@ -361,7 +493,7 @@ async def _answer(message: str, request: Request, *, on_event: ChatEventSink | N
                     or estimate_tokens(
                         routing.fast_model,
                         [
-                            Message("system", system_prompt("tool_chat", 9 if gateway else 7)),
+                            Message("system", system_prompt("tool_chat", 10 if gateway else 11)),
                             Message("user", message),
                         ],
                         tools.definitions,
@@ -393,8 +525,15 @@ async def _answer(message: str, request: Request, *, on_event: ChatEventSink | N
                     message,
                     stream=on_event is not None,
                     gateway_mode=gateway is not None,
-                    on_event=on_event,
+                    on_event=guarded_event,
                 )
+                tail = masker.flush()
+                if tail and on_event:
+                    on_event("delta", {"text": tail})
+                masked = mask(result.answer, secrets)
+                if masked != result.answer:
+                    await _approval_store(request).audit("output_redacted", {})
+                result.answer = masked
                 if route == "fast_static" and not result.tool_calls and result.answer:
                     cache_static(cache_key, result.answer)
                 result.metrics = meter.summary(

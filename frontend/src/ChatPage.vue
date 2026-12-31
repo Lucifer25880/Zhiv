@@ -4,7 +4,7 @@ import { ArrowUp, ArrowUpRight, Activity, Bot, CheckCircle2, CircleAlert, Cpu, L
 import { createApi } from './api'
 import { useChatHistory } from './chatHistory'
 import { useSession } from './session'
-import type { ModelSettings } from './types'
+import type { ChatResult, ModelSettings, ToolApproval } from './types'
 
 const session = useSession()
 const api = createApi(() => session.token)
@@ -14,6 +14,24 @@ const transcript = ref<HTMLElement | null>(null)
 const deleteDialog = ref<HTMLDialogElement | null>(null)
 const deleteTarget = ref<{ id: string; title: string } | null>(null)
 const deleting = ref(false)
+const deciding = ref<string | null>(null)
+const approvalError = ref('')
+const approvalStatus: Record<string, string> = { pending: '待确认', executing: '执行中', succeeded: '已执行', failed: '执行失败', rejected: '已取消', unknown: '结果待核实' }
+
+function approvalAction(approval: ToolApproval) {
+  return approval.tool_name === 'configure_gateway_device' ? '调整设备参数' : approval.arguments.action === 'start' ? '启动设备' : '停止设备'
+}
+async function decide(call: ChatResult['tool_calls'][number], decision: 'approve' | 'reject') {
+  if (!call.approval || deciding.value) return
+  deciding.value = call.approval.id; approvalError.value = ''
+  try {
+    call.approval = await api.decideApproval(call.approval.id, decision)
+    call.ok = call.approval.status === 'succeeded'
+    call.error = call.ok ? null : call.approval.status
+    void chat.refresh()
+  } catch (error) { approvalError.value = error instanceof Error ? error.message : '操作确认失败' }
+  finally { deciding.value = null }
+}
 
 function askDelete(item: { id: string; title: string }) {
   deleteTarget.value = item
@@ -107,6 +125,17 @@ function formatTime(value: number) {
                   <CheckCircle2 v-if="call.ok" :size="16" class="result-ok"/><CircleAlert v-else :size="16" class="result-bad"/>
                   <span>{{ call.tool_name }}<small v-if="call.device_code"> · {{ call.device_code }}</small><small v-if="call.error"> · {{ call.error }}</small></span><small>{{ call.elapsed_ms.toFixed(0) }} ms</small>
                 </div>
+                <div v-for="call in turn.result.tool_calls.filter(item => item.approval)" :key="`approval-${call.call_id}`" class="approval-card">
+                  <template v-if="call.approval">
+                    <strong>{{ approvalAction(call.approval) }} · {{ approvalStatus[call.approval.status] || call.approval.status }}</strong>
+                    <p>设备编号 {{ call.approval.arguments.device_code }}</p>
+                    <p v-if="call.approval.tool_name === 'configure_gateway_device'">目标值 {{ call.approval.arguments.target }} · 负载 {{ call.approval.arguments.load_pct }}%</p>
+                    <small v-if="call.approval.status === 'pending'">请核对设备及参数后确认。确认有效期 5 分钟。</small>
+                    <p v-if="call.approval.result && call.approval.status === 'failed'">{{ call.approval.result.message || '设备接口拒绝操作，请查询当前状态。' }}</p>
+                    <div v-if="call.approval.status === 'pending' && turn.status === 'completed'" class="approval-actions"><button type="button" class="button button-secondary" :disabled="Boolean(deciding)" @click="decide(call,'reject')">取消操作</button><button type="button" class="button button-primary" :disabled="Boolean(deciding)" @click="decide(call,'approve')">确认执行</button></div>
+                  </template>
+                </div>
+                <p v-if="approvalError" class="result-bad" role="alert">{{ approvalError }}</p>
               </div>
               <small v-if="turn.result?.step_limit_reached" class="chat-limit">本次查询已用完工具调用轮次，回答基于已查到的资料。</small>
               <small v-if="turn.result?.metrics" class="chat-limit">{{ turn.result.metrics.cache_hit ? '缓存命中' : turn.result.metrics.models.join('、') }}<span v-if="turn.result.metrics.route === 'fallback_primary'"> · 已回退主模型</span> · {{ turn.result.metrics.input_tokens + turn.result.metrics.output_tokens }} Token · {{ turn.result.metrics.elapsed_ms }} ms<span v-if="turn.result.metrics.ttft_ms != null"> · 首文本 {{ turn.result.metrics.ttft_ms }} ms</span><span v-if="turn.result.metrics.cost_usd !== null"> · ${{ Number(turn.result.metrics.cost_usd).toFixed(6) }}</span><span v-if="turn.result.metrics.unknown_usage_calls"> · 部分用量未知</span></small>

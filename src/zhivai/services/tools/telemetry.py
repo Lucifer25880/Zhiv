@@ -140,6 +140,14 @@ def gateway_configure_tool(
             )
             if device.source != "external":
                 raise PermissionDenied("仅支持API接入设备")
+        state = await gateway.state(args.device_code)
+        minimum, maximum = state.get("target_min"), state.get("target_max")
+        if (
+            not isinstance(minimum, (float, int))
+            or not isinstance(maximum, (float, int))
+            or not minimum <= args.target <= maximum
+        ):
+            raise PermissionDenied("目标值超出设备允许范围")
         data = await gateway.configure(args.device_code, args.target, args.load_pct)
         return {"device_code": args.device_code, "state": data}
 
